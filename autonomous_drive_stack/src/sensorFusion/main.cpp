@@ -7,15 +7,9 @@
 int main() {
     SharedState state;
 
-    std::thread lidarThread(
-        runLidar,
-        std::ref(state)
-    );
+    std::thread lidarThread(runLidar, std::ref(state));
 
-    std::thread fusionThread(
-        runFusion,
-        std::ref(state)
-    );
+    std::thread fusionThread(runFusion, std::ref(state));
 
     lidarThread.join();
     fusionThread.join();

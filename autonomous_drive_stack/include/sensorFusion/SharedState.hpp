@@ -9,12 +9,12 @@
 #include <mutex>
 
 struct SharedState {
-    std::mutex lidarMutex;
-    std::condition_variable lidarCv;
-    std::deque<std::shared_ptr<const LidarFrame>> lidarFrames;
-    std::mutex cameraMutex;
+        std::mutex lidarMutex;
+        std::condition_variable lidarCv;
+        std::deque<std::shared_ptr<const LidarFrame>> lidarFrames;
+        std::mutex cameraMutex;
 
-    std::condition_variable camveraCv;
-    std::deque<std::shared_ptr<const DetectionFrame>> detectionFrames;
-    std::atomic<bool> running{true};
+        std::condition_variable cameraCv;
+        std::deque<std::shared_ptr<const DetectionFrame>> detectionFrames;
+        std::atomic<bool> running{ true };
 };
