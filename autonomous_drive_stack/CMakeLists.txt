@@ -27,6 +27,8 @@ find_package(Eigen3 CONFIG REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(vision_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 
 add_library(mila_projection src/sensorFusion/Projection.cpp)
 target_compile_features(mila_projection PUBLIC cxx_std_23)
@@ -99,4 +101,6 @@ target_link_libraries(mila_ros PRIVATE
     rclcpp::rclcpp
     ${sensor_msgs_TARGETS}
     ${visualization_msgs_TARGETS}
+    ${vision_msgs_TARGETS}
+    ${nav_msgs_TARGETS}
 )
