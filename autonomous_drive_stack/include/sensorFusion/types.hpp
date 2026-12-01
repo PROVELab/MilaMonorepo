@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 struct Point3D {
@@ -17,7 +18,7 @@ struct LidarFrame {
 
 // Structure of information hoping to get from camera team
 struct Detection2D {
-    int class_id;
+    std::basic_string<char> class_id;
     float confidence;
 
     float xmin;
