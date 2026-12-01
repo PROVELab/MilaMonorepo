@@ -4,6 +4,12 @@ YOLOv8 object detection + live web viewer for the PROVE sim.
 
 ## Quick start
 
+For the remote Isaac Sim setup using a user-local ROS Jazzy environment, follow
+the [Pixi setup and five-terminal workflow](../sensorFusion/README.md).
+That workflow runs `detector_node.py` with the bundled `cone_v11m.pt` weights
+and starts the viewer separately. The launcher below uses the default
+general-purpose `yolov8n.pt` weights.
+
 With Isaac Sim already running (see `../simulation/README.md`), on a Linux machine with ROS2 Humble on the same network:
 
 ```bash
@@ -34,6 +40,7 @@ Open the printed URL in a browser (e.g. `http://192.168.100.2:8765`). You'll see
 - `detector_node.py` — ROS2 node, YOLO → Detection2DArray per camera
 - `three_camera_viewer.py` — web viewer, 3-cam grid + YOLO boxes, port 8765
 - `yolov8n.pt` — YOLO weights (auto-downloaded on first run)
+- `cone_v11m.pt` — cone detector weights; select with `--ros-args -p weights:=cone_v11m.pt`
 
 
 
@@ -61,9 +68,9 @@ components. Their ROS 2 interface is defined by message types and topics:
 | `../lidar/` `LidarNode` | `sensor_msgs/PointCloud2` on a caller-supplied topic | `RosFusionNode` when constructed with the same LiDAR topic |
 
 The detector preserves the image timestamp and frame ID in its detection
-messages. Bounding boxes use pixel center and size; `RosFusionNode` converts
-them to corner coordinates and stores labels, confidence, camera ID, and
-timestamp in `SharedState::detectionFrames`. Both components use best-effort
+messages. Bounding boxes use pixel center and size; `RosFusionNode` caches the
+latest detection message for each camera and converts boxes to corner
+coordinates when associating a cloud. Both components use best-effort
 sensor QoS. The viewer matches images and detections by exact timestamp and
 does not consume LiDAR data.
 

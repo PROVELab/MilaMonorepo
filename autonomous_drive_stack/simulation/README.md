@@ -2,6 +2,9 @@
 
 NVIDIA Isaac Sim setup for the PROVE autonomous EV.
 
+For remote Linux access over Tailscale/WebRTC and a user-local Pixi ROS Jazzy
+environment, see the [complete setup and fusion test guide](../sensorFusion/README.md).
+
 ## Main scene
 
 **Open this file in Isaac Sim:** `isaac_sim/Prove_sim.usd`
@@ -10,7 +13,8 @@ This is the only scene you should use. All other `.usd` files in this directory 
 
 ## Prerequisites
 
-- NVIDIA Isaac Sim 6.0+ on Windows
+- NVIDIA Isaac Sim (the remote Linux smoke test used native 6.1.0-rc.26;
+  the original scene workflow also used Windows)
 - Git LFS installed before cloning this repo (the `.usd` files are LFS)
 
 ## Running
