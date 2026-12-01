@@ -31,12 +31,28 @@ find_package(visualization_msgs REQUIRED)
 add_library(mila_projection src/sensorFusion/Projection.cpp)
 target_compile_features(mila_projection PUBLIC cxx_std_23)
 set_target_properties(mila_projection PROPERTIES CXX_EXTENSIONS OFF)
-target_include_directories(mila_projection PUBLIC
-                           ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(mila_projection PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mila_projection PUBLIC Eigen3::Eigen)
+
+# LiDAR reader / PointCloud2 conversion
+file(GLOB MILA_LIDAR_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/lidar/*.cpp)
+add_library(mila_lidar ${MILA_LIDAR_SOURCES})
+target_compile_features(mila_lidar PUBLIC cxx_std_23)
+set_target_properties(mila_lidar PROPERTIES CXX_EXTENSIONS OFF)
+target_include_directories(mila_lidar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mila_lidar PUBLIC
+    ouster_client
+    ouster_sensor
+    ouster_sensor
+    ouster_osf
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+)
 
 # Do not enable the Ouster SDK's separate BUILD_TESTING option.
 option(MILA_BUILD_TESTS "Build Mila projection tests" OFF)
+
 if(MILA_BUILD_TESTS)
     enable_testing()
     find_package(GTest CONFIG REQUIRED)
@@ -47,7 +63,7 @@ if(MILA_BUILD_TESTS)
     include(GoogleTest)
     gtest_discover_tests(mila_projection_tests TEST_PREFIX projection.)
 endif()
-# rexport examples
+
 # Autonomy executable
 add_executable(main src/main.cpp)
 target_compile_definitions(main PRIVATE SENSOR_HOSTNAME="${SENSOR_HOSTNAME}")
@@ -56,12 +72,17 @@ set_target_properties(main PROPERTIES CXX_STANDARD 23)
 target_include_directories(main PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # https://docs.ouster.com/sdk-docs/cpp/api_cpp/namespace_ouster__sdk.html
 target_link_libraries(main PRIVATE
+    mila_lidar
     ouster_client
     ouster_osf
     ouster_sensor
     ouster_pcap
     ouster_perception
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+    ${visualization_msgs_TARGETS}
 )
+
 file(GLOB MILA_ROS_SOURCES CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/src/sensorFusion/*.cpp)
 
