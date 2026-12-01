@@ -56,3 +56,28 @@ target_link_libraries(main PRIVATE
     ouster_perception
 )
 
+
+# Sensor fusion threads: buffers, LiDAR / camera input, fusion and output threads, fake sources
+find_package(Threads REQUIRED)
+add_library(mila_fusion_threads
+    src/sensorFusion/CameraSharedMemory.cpp
+    src/sensorFusion/FakeSources.cpp
+    src/sensorFusion/FusionThread.cpp
+    src/sensorFusion/InputThreads.cpp
+    src/sensorFusion/OutputThread.cpp
+    src/sensorFusion/Pipeline.cpp
+)
+target_compile_features(mila_fusion_threads PUBLIC cxx_std_23)
+set_target_properties(mila_fusion_threads PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(mila_fusion_threads PUBLIC mila_projection Threads::Threads)
+
+# Runs the threads on fake sensors: fusion_threads_demo [--duration SECONDS]
+add_executable(fusion_threads_demo src/sensorFusion/FusionThreadsDemo.cpp)
+target_link_libraries(fusion_threads_demo PRIVATE mila_fusion_threads)
+
+if(MILA_BUILD_TESTS)
+    add_executable(mila_fusion_threads_tests tests/FrameBufferTest.cpp tests/PipelineTest.cpp)
+    set_target_properties(mila_fusion_threads_tests PROPERTIES CXX_EXTENSIONS OFF)
+    target_link_libraries(mila_fusion_threads_tests PRIVATE mila_fusion_threads GTest::gtest_main)
+    gtest_discover_tests(mila_fusion_threads_tests TEST_PREFIX fusion_threads.)
+endif()
