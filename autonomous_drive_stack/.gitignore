@@ -3,3 +3,5 @@ compile_commands.json
 vcpkg_installed/
 CMakeUserPresets.json
 .nvim.lua
+install/
+log/
