@@ -41,7 +41,6 @@ Open the printed URL in a browser (e.g. `http://192.168.100.2:8765`). You'll see
 
 **Subscribes:**
 - `/camera/{front,left,right}/image_raw`
-- `/camera/{front,left,right}/camera_info`
 
 **Publishes:**
 - `/detections/{front,left,right}` (vision_msgs/Detection2DArray)
@@ -49,3 +48,44 @@ Open the printed URL in a browser (e.g. `http://192.168.100.2:8765`). You'll see
 ## Ports
 
 - `8765` — web viewer. Binds to `0.0.0.0`, so reachable from any machine on your network.
+
+## Connection to LiDAR and sensor fusion
+
+The camera detector, Ouster LiDAR code, and C++ fusion code are separate
+components. Their ROS 2 interface is defined by message types and topics:
+
+| Producer | Message / topic | Consumer |
+| --- | --- | --- |
+| Camera image publisher | `sensor_msgs/Image` on `/camera/{front,left,right}/image_raw` | `detector_node.py` and `three_camera_viewer.py` |
+| `detector_node.py` | `vision_msgs/Detection2DArray` on `/detections/{front,left,right}` | Viewer; `RosFusionNode` when constructed with these topic names |
+| `../lidar/` `LidarNode` | `sensor_msgs/PointCloud2` on a caller-supplied topic | `RosFusionNode` when constructed with the same LiDAR topic |
+
+The detector preserves the image timestamp and frame ID in its detection
+messages. Bounding boxes use pixel center and size; `RosFusionNode` converts
+them to corner coordinates and stores labels, confidence, camera ID, and
+timestamp in `SharedState::detectionFrames`. Both components use best-effort
+sensor QoS. The viewer matches images and detections by exact timestamp and
+does not consume LiDAR data.
+
+The C++ components now live beside `perception/`, with sources and headers in
+`../lidar/{src,include/lidar}/` and
+`../sensorFusion/{src,include/sensorFusion}/`. The stack's root CMake project
+still defines the `mila_lidar`, `mila_projection`, and `mila_ros` targets.
+
+### Current execution paths
+
+- `launch_perception.py` starts the Python detector and viewer.
+- `../src/main.cpp` queries the physical Ouster sensor configuration.
+- The `mila_ros` executable starts and spins `RosFusionNode`, subscribing to
+  Isaac Sim's `/point_cloud` and `/detections/{front,left,right}` by default.
+- On each cloud, fusion projects points into each camera, picks the point
+  nearest each detection box center from inside the box, and publishes a
+  `vision_msgs/Detection3DArray` on `/fusion/detections`.
+- Output retains labels/confidence and uses XYZ meters in the point cloud's
+  frame, with its timestamp. Boxes with no matching point are omitted.
+- The viewer still displays only camera images and 2D boxes.
+
+See [fusion setup and limitations](../sensorFusion/README.md) and
+[the path creation input contract](../pathCreation/README.md). The older
+`LidarManager`, `FusionManager`, and `CameraSharedMemory` files are prototypes
+and are not compiled into `mila_ros`.

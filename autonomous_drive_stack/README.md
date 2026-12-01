@@ -4,6 +4,13 @@ Everything that will run on the AGX Orin, or is part of Isaac Sim Simulation bel
 
 A modular C++ autonomy stack featuring real-time Ouster LiDAR integration, point cloud processing, and sensor capture/playback capabilities.
 
+The camera ROS 2 nodes live in `perception/`. The C++ LiDAR and sensor fusion
+components live in `lidar/` and `sensorFusion/`, each with its own `src/` and
+`include/` directories; `src/main.cpp` remains the sensor configuration entry
+point. All C++ targets are built by this directory's `CMakeLists.txt`.
+See [the perception connection map](perception/README.md#connection-to-lidar-and-sensor-fusion)
+for message interfaces and the current runtime wiring.
+
 ---
 
 ## Prerequisites
