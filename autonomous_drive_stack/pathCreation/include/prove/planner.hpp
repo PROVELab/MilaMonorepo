@@ -24,8 +24,9 @@ struct Config {
     double wheelbase = 2.78;
     double max_steering = 0.5;
     double min_turn_radius = 5.09;
-    // Rectangle relative to the rear axle, including overhangs.
-    double front_extent = 2.0, rear_extent = 0.8, half_width = 0.75;
+    // 3.377184 m body length and 2.4384 m body width. Assume equal front
+    // and rear overhangs with the default 2.78 m wheelbase.
+    double front_extent = 3.078592, rear_extent = 0.298592, half_width = 1.2192;
     double safety_margin = 0.35;
     double primitive_length = 0.75;
     double goal_tolerance = 0.8, goal_yaw_tolerance = 0.35;
@@ -33,6 +34,7 @@ struct Config {
     int heading_bins = 72, max_expansions = 100000, occupied_threshold = 50;
     bool require_goal_yaw = false;
     bool smooth_path = true;
+    double vehicle_height = 2.063496; // Physical height for display. The grid is 2D.
 };
 
 // Steering and curvature describe the incoming arc ending at this point.

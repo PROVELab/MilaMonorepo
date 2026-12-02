@@ -70,6 +70,7 @@ void writeScene(std::ostream& out, const fixtures::Scene& s, const Result& r,
     out << ",\"goal\":"; pose(out, s.goal);
     const auto& c = s.config;
     out << ",\"config\":{\"front\":" << c.front_extent << ",\"rear\":" << c.rear_extent
+        << ",\"height\":" << c.vehicle_height
         << ",\"halfWidth\":" << c.half_width << ",\"margin\":" << c.safety_margin
         << ",\"wheelbase\":" << c.wheelbase << ",\"threshold\":" << c.occupied_threshold
         << ",\"tolerance\":" << c.goal_tolerance << "},\"boundary\":";
@@ -123,6 +124,8 @@ function stop(){playing=false;$('play').textContent='Play';}
 function select(index){
   stop();current=(index+scenes.length)%scenes.length;sample=0;const s=scenes[current];
   $('scene').value=current;$('description').textContent=s.description;
+  const c=s.config;
+  $('dimensions').textContent=s.planning?`Vehicle ${(c.front+c.rear).toFixed(3)} m long, ${(2*c.halfWidth).toFixed(3)} m wide, ${c.height.toFixed(3)} m tall`:'';
   $('status').textContent=s.planning?(s.success?'Path found':'No path: '+s.reason):'Grid build only';
   $('status').style.color=!s.planning?'#334155':s.success?'#047857':'#b91c1c';
   $('stats').textContent=s.planning?`${s.path.length} samples | ${s.expanded} expanded states | search cost ${s.cost.toFixed(2)} | smoothing ${s.smoothed?'applied':'not applied'}`:'Input geometry and resulting occupancy cells; no planning requested.';
@@ -226,7 +229,7 @@ int main(int argc, char** argv) {
 </style></head><body><main><h1 id="title">Planner test visualizer</h1>
 <p>Real C++ planner results from the test scenes. Coordinates in meters; +y points up.</p>
 <section><div class="controls"><button id="prev" aria-label="Previous scene">Previous</button><select id="scene" aria-label="Test scene"></select><button id="next">Next</button></div>
-<p id="description"></p><p id="status" role="status"></p><p id="stats"></p></section>
+<p id="description"></p><p id="dimensions"></p><p id="status" role="status"></p><p id="stats"></p></section>
 <section><div class="controls options"><label><input type="checkbox" id="grid" checked> Cell grid</label><label><input type="checkbox" id="geometry" checked> Input geometry</label><label><input type="checkbox" id="margin" checked> Safety margin</label><label><input type="checkbox" id="footprints"> Footprints along path</label></div>
 <canvas id="map" aria-label="Top-down occupancy map, planned path, and vehicle footprint"></canvas>
 <div class="legend"><span><i class="swatch" style="background:#334155"></i>Occupied</span><span><i class="swatch" style="background:#b8c4d4"></i>Unknown / blocked</span><span><i class="swatch" style="background:#d97706"></i>Input geometry</span><span><i class="swatch" style="background:#059669"></i>Rear-axle path / goal</span><span><i class="swatch" style="background:#0369a1"></i>Vehicle</span><span><i class="swatch" style="background:#7c3aed"></i>Safety margin</span></div></section>

@@ -350,9 +350,10 @@ implemented by this library. No update rate is guaranteed.
 
 The default 2.78 m wheelbase, 0.5 rad steering limit, and 5.09 m minimum turn
 radius are based on the control team's reported simulation asset. The planner
-enforces the stricter of the steering and radius limits. The team still needs
-to confirm the authoritative vehicle asset and physical dimensions; all other
-footprint and margin defaults remain example values.
+enforces the stricter of the steering and radius limits. The default body is
+3.377184 m long, 2.4384 m wide, and 2.063496 m tall. The rear-axle footprint
+assumes equal front and rear overhangs. Height appears in the visualizer.
+Collision checks use the horizontal footprint and a 0.35 m safety margin.
 Before vehicle use, set wheelbase, steering limit, front and rear extents from
 the rear axle, half-width, and safety margin to measured values. The rectangular
 footprint is checked against occupied and unknown cells and the map edge along
