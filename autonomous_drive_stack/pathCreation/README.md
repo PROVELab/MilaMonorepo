@@ -22,6 +22,7 @@ ctest --test-dir /tmp/prove-planner-build --output-on-failure
 /tmp/prove-planner-build/planner_updates_example
 /tmp/prove-planner-build/destination_updates_example
 /tmp/prove-planner-build/assumed_demo_example
+/tmp/prove-planner-build/jitter_evaluation
 ```
 
 If your on Windows: 
@@ -34,6 +35,33 @@ ctest --test-dir build/prove-planner -C Debug --output-on-failure
 
 The standalone build does not need the Ouster SDK. The library is also added to
 the main autonomy stack's CMake build.
+
+## Path diagnostics
+
+`prove/path_validation.hpp` supplies `validateArcPath` for the planner's
+current piecewise-constant-curvature arcs. It checks finite values, cumulative
+distance, arc geometry, steering consistency, and a configurable turning
+radius (default 5.09 m). By default it rejects curvature jumps at arc joins,
+including the initial transition. **Current turning paths generally fail this
+check:** the planner does not yet generate curvature-continuous trajectories.
+This validator is an explicit call; the planner and examples do not
+automatically use it as a publication gate. It does not check collisions,
+staleness, speed, the current steering state, or actuator feasibility.
+
+`prove/path_stability.hpp` supplies `measurePathStability` to compare successive
+paths from the current rear-axle position. It reports mean and maximum lateral,
+position, and heading changes over the requested forward distance, plus the
+actual compared length. Use paths and pose in the same time-aligned frame;
+comparisons near self-crossings can be ambiguous and are not a safety check. It
+measures path change, but does not preserve, smooth, or select paths.
+
+`jitter_evaluation` outputs CSV for 21 synthetic snapshots, perturbing one
+obstacle by up to ±0.1 m in each horizontal coordinate and ±0.03 rad in yaw.
+It reports planning time, search expansions, and changes between successive
+paths over the first 5 m. These are illustrative perturbations, not measured
+sensor noise or a real-world safety test. Run the command above to reproduce it.
+The example assumes a visible demo rectangle; it does not simulate occlusions,
+vehicle tracking, or a live perception stream.
 
 ## Isaac Sim demo: assumed area
 
