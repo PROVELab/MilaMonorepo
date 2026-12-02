@@ -31,6 +31,7 @@ void receiveMSG(void* pvParameters) {
 
     for (;;) { waitPackets(&plpc); 
     ESP_LOGI("main", "loop");
+    sendStatusUpdate(1,1);
     }
 }
 

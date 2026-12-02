@@ -85,35 +85,60 @@ CANFrame n3[4]={
 };
 
 // Node 4: powerDistribution
-int32_t n4f0CriticalData[1][pointsPerData]={R8(26000)};
+int32_t n4f0CriticalData[3][pointsPerData]={R8(26000),R8(26000),R8(26000)};
 
-critical_dataPoint n4f0CriticalDPs [1]={
+critical_dataPoint n4f0CriticalDPs [3]={
     {.crit_count_max=1, .minCritical=20000, .maxCritical=31000, .startingValue=26000, .data=n4f0CriticalData[0], .crit_count=0, .outlier_present=0, .outlier_slot=0},
+    {.crit_count_max=1, .minCritical=20000, .maxCritical=31000, .startingValue=26000, .data=n4f0CriticalData[1], .crit_count=0, .outlier_present=0, .outlier_slot=0},
+    {.crit_count_max=1, .minCritical=20000, .maxCritical=31000, .startingValue=26000, .data=n4f0CriticalData[2], .crit_count=0, .outlier_present=0, .outlier_slot=0},
 };
 
-dataPoint n4f0DPs [2]={
-    {.min=-524288, .max=524287, .bits=20, .minWarning=22000, .maxWarning=29500, .inWarningState=0, .criticalStructPtr=&n4f0CriticalDPs[0]},
-    {.min=-524288, .max=524287, .bits=20, .minWarning=-1, .maxWarning=25000, .inWarningState=0, .criticalStructPtr=NULL},
-};
-
-dataPoint n4f1DPs [5]={
-    {.min=-32768, .max=32767, .bits=16, .minWarning=-32768, .maxWarning=32767, .inWarningState=0, .criticalStructPtr=NULL},
-    {.min=-32768, .max=32767, .bits=16, .minWarning=-32768, .maxWarning=32767, .inWarningState=0, .criticalStructPtr=NULL},
-    {.min=0, .max=255, .bits=8, .minWarning=0, .maxWarning=255, .inWarningState=0, .criticalStructPtr=NULL},
-    {.min=0, .max=100, .bits=7, .minWarning=0, .maxWarning=100, .inWarningState=0, .criticalStructPtr=NULL},
+dataPoint n4f0DPs [5]={
+    {.min=-131072, .max=131071, .bits=18, .minWarning=22000, .maxWarning=29500, .inWarningState=0, .criticalStructPtr=&n4f0CriticalDPs[0]},
+    {.min=-131072, .max=131071, .bits=18, .minWarning=22000, .maxWarning=29500, .inWarningState=0, .criticalStructPtr=&n4f0CriticalDPs[1]},
+    {.min=-131072, .max=131071, .bits=18, .minWarning=22000, .maxWarning=29500, .inWarningState=0, .criticalStructPtr=&n4f0CriticalDPs[2]},
+    {.min=0, .max=1, .bits=1, .minWarning=0, .maxWarning=1, .inWarningState=0, .criticalStructPtr=NULL},
     {.min=0, .max=1, .bits=1, .minWarning=0, .maxWarning=1, .inWarningState=0, .criticalStructPtr=NULL},
 };
 
+int32_t n4f1CriticalData[2][pointsPerData]={R8(0),R8(0)};
+
+critical_dataPoint n4f1CriticalDPs [2]={
+    {.crit_count_max=1, .minCritical=-2000, .maxCritical=40000, .startingValue=0, .data=n4f1CriticalData[0], .crit_count=0, .outlier_present=0, .outlier_slot=0},
+    {.crit_count_max=1, .minCritical=-2000, .maxCritical=40000, .startingValue=0, .data=n4f1CriticalData[1], .crit_count=0, .outlier_present=0, .outlier_slot=0},
+};
+
+dataPoint n4f1DPs [3]={
+    {.min=-131072, .max=131071, .bits=18, .minWarning=-100, .maxWarning=20000, .inWarningState=0, .criticalStructPtr=&n4f1CriticalDPs[0]},
+    {.min=-131072, .max=131071, .bits=18, .minWarning=-100, .maxWarning=20000, .inWarningState=0, .criticalStructPtr=&n4f1CriticalDPs[1]},
+    {.min=0, .max=6, .bits=3, .minWarning=0, .maxWarning=6, .inWarningState=0, .criticalStructPtr=NULL},
+};
+
 CANFrame n4[2]={
-    {.nodeIndex=4, .frameID=7, .numData=2, .dataTimeout=3000, .telemetryDivider=1, .hasCriticalData=1, .telemetryDivider_Count=0, .dataLocation=0, .consecutiveMisses=0, .dataInfo=n4f0DPs},
-    {.nodeIndex=4, .frameID=8, .numData=5, .dataTimeout=3000, .telemetryDivider=1, .hasCriticalData=0, .telemetryDivider_Count=0, .dataLocation=0, .consecutiveMisses=0, .dataInfo=n4f1DPs},
+    {.nodeIndex=4, .frameID=7, .numData=5, .dataTimeout=3000, .telemetryDivider=1, .hasCriticalData=1, .telemetryDivider_Count=0, .dataLocation=0, .consecutiveMisses=0, .dataInfo=n4f0DPs},
+    {.nodeIndex=4, .frameID=8, .numData=3, .dataTimeout=3000, .telemetryDivider=1, .hasCriticalData=1, .telemetryDivider_Count=0, .dataLocation=0, .consecutiveMisses=0, .dataInfo=n4f1DPs},
+};
+
+// Node 5: Twelve_V
+dataPoint n5f0DPs [6]={
+    {.min=0, .max=255, .bits=8, .minWarning=0, .maxWarning=255, .inWarningState=0, .criticalStructPtr=NULL},
+    {.min=0, .max=100, .bits=7, .minWarning=0, .maxWarning=100, .inWarningState=0, .criticalStructPtr=NULL},
+    {.min=0, .max=1, .bits=1, .minWarning=0, .maxWarning=1, .inWarningState=0, .criticalStructPtr=NULL},
+    {.min=-32768, .max=32767, .bits=16, .minWarning=-32768, .maxWarning=32767, .inWarningState=0, .criticalStructPtr=NULL},
+    {.min=0, .max=8191, .bits=13, .minWarning=0, .maxWarning=8191, .inWarningState=0, .criticalStructPtr=NULL},
+    {.min=-262144, .max=262143, .bits=19, .minWarning=-262144, .maxWarning=262143, .inWarningState=0, .criticalStructPtr=NULL},
+};
+
+CANFrame n5[1]={
+    {.nodeIndex=5, .frameID=9, .numData=6, .dataTimeout=3000, .telemetryDivider=1, .hasCriticalData=0, .telemetryDivider_Count=0, .dataLocation=0, .consecutiveMisses=0, .dataInfo=n5f0DPs},
 };
 
 // vitalsData *nodes;
-vitalsNode nodes [5]={
+vitalsNode nodes [6]={
     {.CAN_ID=3, .flags=0, .milliSeconds=0, .numFrames=2, .CANFrames=n0},
     {.CAN_ID=7, .flags=0, .milliSeconds=0, .numFrames=0, .CANFrames=n1},
     {.CAN_ID=8, .flags=0, .milliSeconds=0, .numFrames=1, .CANFrames=n2},
     {.CAN_ID=9, .flags=0, .milliSeconds=0, .numFrames=4, .CANFrames=n3},
     {.CAN_ID=10, .flags=0, .milliSeconds=0, .numFrames=2, .CANFrames=n4},
+    {.CAN_ID=12, .flags=0, .milliSeconds=0, .numFrames=1, .CANFrames=n5},
 };

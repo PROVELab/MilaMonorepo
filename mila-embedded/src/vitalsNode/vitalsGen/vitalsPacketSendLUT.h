@@ -61,7 +61,7 @@ typedef union {
 
 extern const simpleDataPoint VitalsUpdate_fields[18];
 static inline uint8_t formatVitalsUpdateFunction(sendVitalsUpdateArgs args, uint8_t* out_buffer) {
-    args.mask = (int32_t)2; // Auto-assigned
+    args.mask = (int32_t)0; // Auto-assigned
     union_sendVitalsUpdate u __attribute__((aligned(4)));
     u.s = args;
     return formatPacketCore(VitalsUpdate_fields, 18, u.data_arr, out_buffer);
@@ -71,7 +71,7 @@ static inline void sendVitalsUpdateFunction(sendVitalsUpdateArgs args) {
     if (++vitals_send_rate_controllers[0].counter < vitals_send_rate_controllers[0].divider) return;
     vitals_send_rate_controllers[0].counter = 0;
     uint8_t dataBuffer[15] = {0};
-    args.mask = (int32_t)2; // Auto-assigned
+    args.mask = (int32_t)0; // Auto-assigned
     union_sendVitalsUpdate u __attribute__((aligned(4)));
     u.s = args;
     sendPacketCore(VitalsUpdate_fields, 18, u.data_arr, dataBuffer);
@@ -90,7 +90,7 @@ typedef union {
 
 extern const simpleDataPoint vitalsErr_fields[2];
 static inline uint8_t formatvitalsErrFunction(sendvitalsErrHeader header, const uint8_t* payload, size_t payloadBytes, uint8_t* out_buffer) {
-    header.mask = (int32_t)17; // Auto-assigned
+    header.mask = (int32_t)19; // Auto-assigned
     union_sendvitalsErr u __attribute__((aligned(4)));
     u.s = header;
     return formatPacketVariable(vitalsErr_fields, 2, u.data_arr, payload, payloadBytes, out_buffer);
@@ -99,7 +99,7 @@ static inline uint8_t formatvitalsErrFunction(sendvitalsErrHeader header, const 
 static inline void sendvitalsErrFunction(sendvitalsErrHeader header, const uint8_t* payload, size_t payloadBytes) {
     if (++vitals_send_rate_controllers[1].counter < vitals_send_rate_controllers[1].divider) return;
     vitals_send_rate_controllers[1].counter = 0;
-    header.mask = (int32_t)17; // Auto-assigned
+    header.mask = (int32_t)19; // Auto-assigned
     union_sendvitalsErr u __attribute__((aligned(4)));
     u.s = header;
     sendPacketVariable(vitalsErr_fields, 2, u.data_arr, payload, payloadBytes);
@@ -127,7 +127,7 @@ typedef union {
 
 extern const simpleDataPoint dataWarning_fields[6];
 static inline uint8_t formatdataWarningFunction(senddataWarningArgs args, uint8_t* out_buffer) {
-    args.mask = (int32_t)401; // Auto-assigned
+    args.mask = (int32_t)403; // Auto-assigned
     union_senddataWarning u __attribute__((aligned(4)));
     u.s = args;
     return formatPacketCore(dataWarning_fields, 6, u.data_arr, out_buffer);
@@ -137,7 +137,7 @@ static inline void senddataWarningFunction(senddataWarningArgs args) {
     if (++vitals_send_rate_controllers[2].counter < vitals_send_rate_controllers[2].divider) return;
     vitals_send_rate_controllers[2].counter = 0;
     uint8_t dataBuffer[3] = {0};
-    args.mask = (int32_t)401; // Auto-assigned
+    args.mask = (int32_t)403; // Auto-assigned
     union_senddataWarning u __attribute__((aligned(4)));
     u.s = args;
     sendPacketCore(dataWarning_fields, 6, u.data_arr, dataBuffer);
@@ -163,7 +163,7 @@ typedef union {
 
 extern const simpleDataPoint frameWarning_fields[4];
 static inline uint8_t formatframeWarningFunction(sendframeWarningArgs args, uint8_t* out_buffer) {
-    args.mask = (int32_t)913; // Auto-assigned
+    args.mask = (int32_t)915; // Auto-assigned
     union_sendframeWarning u __attribute__((aligned(4)));
     u.s = args;
     return formatPacketCore(frameWarning_fields, 4, u.data_arr, out_buffer);
@@ -173,7 +173,7 @@ static inline void sendframeWarningFunction(sendframeWarningArgs args) {
     if (++vitals_send_rate_controllers[3].counter < vitals_send_rate_controllers[3].divider) return;
     vitals_send_rate_controllers[3].counter = 0;
     uint8_t dataBuffer[3] = {0};
-    args.mask = (int32_t)913; // Auto-assigned
+    args.mask = (int32_t)915; // Auto-assigned
     union_sendframeWarning u __attribute__((aligned(4)));
     u.s = args;
     sendPacketCore(frameWarning_fields, 4, u.data_arr, dataBuffer);
@@ -198,7 +198,7 @@ typedef union {
 
 extern const simpleDataPoint nodeStatus_fields[3];
 static inline uint8_t formatnodeStatusFunction(sendnodeStatusArgs args, uint8_t* out_buffer) {
-    args.mask = (int32_t)145; // Auto-assigned
+    args.mask = (int32_t)147; // Auto-assigned
     union_sendnodeStatus u __attribute__((aligned(4)));
     u.s = args;
     return formatPacketCore(nodeStatus_fields, 3, u.data_arr, out_buffer);
@@ -208,7 +208,7 @@ static inline void sendnodeStatusFunction(sendnodeStatusArgs args) {
     if (++vitals_send_rate_controllers[4].counter < vitals_send_rate_controllers[4].divider) return;
     vitals_send_rate_controllers[4].counter = 0;
     uint8_t dataBuffer[2] = {0};
-    args.mask = (int32_t)145; // Auto-assigned
+    args.mask = (int32_t)147; // Auto-assigned
     union_sendnodeStatus u __attribute__((aligned(4)));
     u.s = args;
     sendPacketCore(nodeStatus_fields, 3, u.data_arr, dataBuffer);
@@ -231,7 +231,7 @@ typedef union {
 
 extern const simpleDataPoint unknownCanPacket_fields[6];
 static inline uint8_t formatunknownCanPacketFunction(sendunknownCanPacketHeader header, const uint8_t* payload, size_t payloadBytes, uint8_t* out_buffer) {
-    header.mask = (int32_t)1; // Auto-assigned
+    header.mask = (int32_t)3; // Auto-assigned
     union_sendunknownCanPacket u __attribute__((aligned(4)));
     u.s = header;
     return formatPacketVariable(unknownCanPacket_fields, 6, u.data_arr, payload, payloadBytes, out_buffer);
@@ -240,7 +240,7 @@ static inline uint8_t formatunknownCanPacketFunction(sendunknownCanPacketHeader 
 static inline void sendunknownCanPacketFunction(sendunknownCanPacketHeader header, const uint8_t* payload, size_t payloadBytes) {
     if (++vitals_send_rate_controllers[5].counter < vitals_send_rate_controllers[5].divider) return;
     vitals_send_rate_controllers[5].counter = 0;
-    header.mask = (int32_t)1; // Auto-assigned
+    header.mask = (int32_t)3; // Auto-assigned
     union_sendunknownCanPacket u __attribute__((aligned(4)));
     u.s = header;
     sendPacketVariable(unknownCanPacket_fields, 6, u.data_arr, payload, payloadBytes);
@@ -260,7 +260,7 @@ typedef union {
 
 extern const simpleDataPoint CANDataFrame_fields[3];
 static inline uint8_t formatCANDataFrameFunction(sendCANDataFrameHeader header, const uint8_t* payload, size_t payloadBytes, uint8_t* out_buffer) {
-    header.mask = (int32_t)0; // Auto-assigned
+    header.mask = (int32_t)1; // Auto-assigned
     union_sendCANDataFrame u __attribute__((aligned(4)));
     u.s = header;
     return formatPacketVariable(CANDataFrame_fields, 3, u.data_arr, payload, payloadBytes, out_buffer);
@@ -269,7 +269,7 @@ static inline uint8_t formatCANDataFrameFunction(sendCANDataFrameHeader header, 
 static inline void sendCANDataFrameFunction(sendCANDataFrameHeader header, const uint8_t* payload, size_t payloadBytes) {
     if (++vitals_send_rate_controllers[6].counter < vitals_send_rate_controllers[6].divider) return;
     vitals_send_rate_controllers[6].counter = 0;
-    header.mask = (int32_t)0; // Auto-assigned
+    header.mask = (int32_t)1; // Auto-assigned
     union_sendCANDataFrame u __attribute__((aligned(4)));
     u.s = header;
     sendPacketVariable(CANDataFrame_fields, 3, u.data_arr, payload, payloadBytes);

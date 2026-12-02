@@ -7,22 +7,23 @@ extern "C" {
 #endif
 //creates CANFrame array from this node. It stores data to be sent, and info for how to send
 
-simpleDataPoint f0DataPoints [2]={
-    { .min=-524288, .max=524287, .bits=20 },
-    { .min=-524288, .max=524287, .bits=20 },
-};
-
-simpleDataPoint f1DataPoints [5]={
-    { .min=-32768, .max=32767, .bits=16 },
-    { .min=-32768, .max=32767, .bits=16 },
-    { .min=0, .max=255, .bits=8 },
-    { .min=0, .max=100, .bits=7 },
+simpleDataPoint f0DataPoints [5]={
+    { .min=-131072, .max=131071, .bits=18 },
+    { .min=-131072, .max=131071, .bits=18 },
+    { .min=-131072, .max=131071, .bits=18 },
+    { .min=0, .max=1, .bits=1 },
     { .min=0, .max=1, .bits=1 },
 };
 
+simpleDataPoint f1DataPoints [3]={
+    { .min=-131072, .max=131071, .bits=18 },
+    { .min=-131072, .max=131071, .bits=18 },
+    { .min=0, .max=6, .bits=3 },
+};
+
 CANFrame myframes[numFrames] = {
-    {.numData = 2, .period = 500, .startingDataIndex=0, .dataInfo=f0DataPoints},
-    {.numData = 5, .period = 1000, .startingDataIndex=2, .dataInfo=f1DataPoints},
+    {.numData = 5, .period = 500, .startingDataIndex=0, .dataInfo=f0DataPoints},
+    {.numData = 3, .period = 500, .startingDataIndex=5, .dataInfo=f1DataPoints},
 };
 
 #ifdef __cplusplus

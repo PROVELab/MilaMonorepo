@@ -4,15 +4,15 @@
 #![allow(unused_imports)]
 
 //generated Constants
-pub const numberOfNodes: u32 = 5;
-pub const totalNumFrames: u32 = 9;
+pub const numberOfNodes: u32 = 6;
+pub const totalNumFrames: u32 = 10;
 pub const numVitalsToTelemPackets: u32 = 7;
 
 //Explicilty defined in sensors.def constants
 pub const pointsPerData: u32 = 8;		// 8
 pub const nodeIDSizeBits : u32 = 7;		//  7
 pub const slowestNodeCount : u32 = 3;		//  3
-pub const nodeCount: u32 = 5;		// 5
+pub const nodeCount: u32 = 6;		// 6
 pub const maxFrameCntBits: u32 = 2;		// 2
 pub const maxDataInFrameBits: u32 = 4;		// 4
 
@@ -80,6 +80,27 @@ pub mod vitalsContactorState {
     pub const allOn: u32 = 3;	// 3
 }
 pub use vitalsContactorState::*;
+
+// global enum PD_States
+pub mod PD_States {
+    pub const PD_Off: u32 = 0;	// 0
+    pub const PD_Precharge: u32 = 1;	// 1
+    pub const PD_On: u32 = 2;	// 2
+    pub const Overvoltage_Err: u32 = 3;	// 3
+    pub const Undervoltage_Err: u32 = 4;	// 4
+    pub const Overcurrent_Err: u32 = 5;	// 5
+    pub const under_Current_err: u32 = 6;	// 6
+}
+pub use PD_States::*;
+
+// global enum PD_errorSource
+pub mod PD_errorSource {
+    pub const batteryIssue: u32 = 0;	// 0
+    pub const Switch1: u32 = 1;	// 1
+    pub const Switch2: u32 = 2;	// 2
+    pub const Both_Switches: u32 = 3;	// 3
+}
+pub use PD_errorSource::*;
 
 // global enum statusUpdates
 pub mod statusUpdates {

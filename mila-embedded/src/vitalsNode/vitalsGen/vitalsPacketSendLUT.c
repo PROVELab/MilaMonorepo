@@ -13,7 +13,7 @@ VitalsSendRateController vitals_send_rate_controllers[numVitalsToTelemPackets] =
 
 // ----- VitalsUpdate -----
 const simpleDataPoint VitalsUpdate_fields[18] = {
-    { .bits=2, .min=0, .max=3 }, // Mask
+    { .bits=1, .min=0, .max=1 }, // Mask
     { .bits=2, .min=0, .max=3 },
     { .bits=1, .min=0, .max=1 },
     { .bits=8, .min=-10, .max=245 },
@@ -30,7 +30,7 @@ const simpleDataPoint VitalsUpdate_fields[18] = {
     { .bits=4, .min=0, .max=15 },
     { .bits=10, .min=0, .max=1023 },
     { .bits=2, .min=0, .max=3 },
-    { .bits=5, .min=0, .max=31 },
+    { .bits=6, .min=0, .max=63 },
 };
 
 // ----- vitalsErr -----

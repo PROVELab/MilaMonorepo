@@ -164,13 +164,13 @@ public final class TelemetryParserLUT { // Auto-generated. Do not edit.
     static final List<LutEntry> LUT = new ArrayList<>();
 
     static {
-        LUT.add(new LutEntry(0x2, 2, "VitalsUpdate", false, 0, VitalsUpdatePacket::new));
-        LUT.add(new LutEntry(0x11, 8, "vitalsErr", true, 1, vitalsErrPacket::new));
-        LUT.add(new LutEntry(0x191, 10, "dataWarning", false, 2, dataWarningPacket::new));
-        LUT.add(new LutEntry(0x391, 16, "frameWarning", false, 3, frameWarningPacket::new));
-        LUT.add(new LutEntry(0x91, 9, "nodeStatus", false, 4, nodeStatusPacket::new));
-        LUT.add(new LutEntry(0x1, 5, "unknownCanPacket", true, 5, unknownCanPacketPacket::new));
-        LUT.add(new LutEntry(0x0, 2, "CANDataFrame", true, 6, CANDataFramePacket::new));
+        LUT.add(new LutEntry(0x0, 1, "VitalsUpdate", false, 0, VitalsUpdatePacket::new));
+        LUT.add(new LutEntry(0x13, 8, "vitalsErr", true, 1, vitalsErrPacket::new));
+        LUT.add(new LutEntry(0x193, 10, "dataWarning", false, 2, dataWarningPacket::new));
+        LUT.add(new LutEntry(0x393, 16, "frameWarning", false, 3, frameWarningPacket::new));
+        LUT.add(new LutEntry(0x93, 9, "nodeStatus", false, 4, nodeStatusPacket::new));
+        LUT.add(new LutEntry(0x3, 5, "unknownCanPacket", true, 5, unknownCanPacketPacket::new));
+        LUT.add(new LutEntry(0x1, 2, "CANDataFrame", true, 6, CANDataFramePacket::new));
         LUT.sort(Comparator.comparingInt((LutEntry e) -> e.bits).thenComparingInt(e -> e.mask)); // Sort by length, then mask for a stable, predictable order.
     }
 

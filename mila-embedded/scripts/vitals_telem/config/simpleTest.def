@@ -61,13 +61,23 @@ node: id=powerDistributionID, name=powerDistribution, board=esp
 #Note: the adc's for reading this wont be super accurate (especially for current using the HAL effect), so critical points are generous
 
 CANFrame: period=500, dataTimeout=3000
-LV_Battery_mV: bitLength=20, min=-524288, max=524287, minWarning=22000, maxWarning= 29500, minCritical=20000, maxCritical=31000, startingValue=26000
-LV_Battery_mA: bitLength=20, min=-524288, max=524287, minWarning=-1, maxWarning=25000, startingValue=8000
+LV_Battery_mV: bitLength=18, min=-131072, max=131071, minWarning=22000, maxWarning= 29500, minCritical=20000, maxCritical=31000, startingValue=26000
+Switch_1_mV: bitLength=18, min=-131072, max=131071, minWarning=22000, maxWarning= 29500, minCritical=20000, maxCritical=31000, startingValue=26000
+Switch_2_mV: bitLength=18, min=-131072, max=131071, minWarning=22000, maxWarning= 29500, minCritical=20000, maxCritical=31000, startingValue=26000
+Switch_1_On: bitLength=1, min=0, max=1, startingValue=0
+Switch_2_On: bitLength=1, min=0, max=1, startingValue=0
+
+CANFrame: period = 500, dataTimeout=3000
+Switch_1_mA: bitLength=18, min=-131072, max=131071, minWarning=-100, maxWarning= 20000, minCritical=-2000, maxCritical=40000, startingValue=0
+Switch_2_mA: bitLength=18, min=-131072, max=131071, minWarning=-100, maxWarning= 20000, minCritical=-2000, maxCritical=40000, startingValue=0
+PD_State: enum=PD_States
 
 #Note: the coolant current seems terribley inaccurate at our low ranges. it mayonly be useful to identify something is wrong if it way out of bounds.
+node: id=12, name=Twelve_V, board=esp
 CANFrame: period=1000, dataTimeout=3000
-CoolantAvgCurrent_mA: bitLength=16, min=-32768, max=32767, startingValue=0
-CoolantPeakCurrent_mA: bitLength=16, min=-32768, max=32767, startingValue=0
 Coolant_Freq_kHz: bitLength=8, min=0, max=255, startingValue=0
 CoolantDutyCycle: bitLength=7, min=0, max=100, startingValue=0
 CoolantDriver_Fault: bitLength=1, min=0, max=1, startingValue=0
+CoolantAvgCurrent_mA: bitLength=16, min=-32768, max=32767, startingValue=0
+CoolantPeakToAvg_mA: bitLength=13, min=0, max=8191, startingValue=0
+HAL_Effect_Current_mA: bitLength=19, min=-262144, max=262143, startingValue=0

@@ -7,6 +7,7 @@ import { DashboardViewId, ViewNav } from "./dashboard/ViewNav";
 import { VehicleStatePanel } from "./panels/VehicleStatePanel";
 import { ReverseCameraPanel } from "./panels/ReverseCameraPanel";
 import { EmergencyStopButton } from "./hud/EmergencyStopButton";
+import { InverterResetButton } from "./hud/InverterResetButton";
 import { useLogToasts } from "../hooks/useLogToasts";
 import { useVehicleTelemetry } from "../hooks/useVehicleTelemetry";
 import { LoadingScreen } from "./dashboard/LoadingScreen";
@@ -27,6 +28,7 @@ export function VehicleDashboard() {
     increaseCruiseBy10,
     increaseCruiseBy50,
     engageEmergencyStop,
+    resetInverter,
   } = useVehicleTelemetry(180);
   const [activeView, setActiveView] = useState<DashboardViewId>("drive");
   const [showLoading, setShowLoading] = useState(true);
@@ -170,6 +172,7 @@ export function VehicleDashboard() {
       <div className="global-bottom-bar">
         <ViewNav activeView={activeView} onChange={setActiveView} />
         <div className="global-bottom-bar__estop">
+          <InverterResetButton onReset={resetInverter} />
           <EmergencyStopButton onEngage={engageEmergencyStop} />
         </div>
       </div>

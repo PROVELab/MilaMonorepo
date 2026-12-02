@@ -179,6 +179,27 @@ impl DashboardState {
             .map_err(|err| format!("failed to queue emergency stop command: {err}"))
     }
 
+    pub fn reset_inverter(&self) -> Result<(), String> {
+        {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| "vehicle state lock is poisoned".to_string())?;
+            if !guard.serial_link_ready {
+                push_log_line(
+                    &mut guard.live_text_logs,
+                    "WARNING: inverter reset requested while serial link not ready; dropping command",
+                );
+                return Ok(());
+            }
+            push_log_line(&mut guard.live_text_logs, "inverter reset requested");
+        }
+
+        self.outbound_tx
+            .send(OutboundCommand::InverterReset)
+            .map_err(|err| format!("failed to queue inverter reset command: {err}"))
+    }
+
     pub fn trend_context(&self, section_id: &str, field_key: &str) -> Result<TrendContext, String> {
         let guard = self
             .inner

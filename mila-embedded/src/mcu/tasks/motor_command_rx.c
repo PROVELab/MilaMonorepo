@@ -4,10 +4,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_err.h"
 #include "esp_log.h"
 #include <pb_decode.h>
 #include <stdint.h>
 #include <string.h>
+
+// reset_motor() is implemented in motor_h300/motor_send.c.
+esp_err_t reset_motor(void);
 
 #define MOTOR_COMMAND_PAYLOAD_MAX_LEN    256
 #define MOTOR_COMMAND_STREAM_CHUNK_LEN   128
@@ -51,6 +55,17 @@ static bool decode_motor_command(const uint8_t* payload, size_t payload_len, vsr
     if (!pb_decode(&stream, vsr_DriveMode_fields, out_command)) { return false; }
 
     return motor_command_has_valid_mode(out_command);
+}
+
+static bool is_inverter_reset_command(const uint8_t* payload, size_t payload_len) {
+    static const uint8_t reset_command[VSR_UART_INVERTER_RESET_PAYLOAD_LEN] = {
+        VSR_UART_INVERTER_RESET_MAGIC_0,
+        VSR_UART_INVERTER_RESET_MAGIC_1,
+        VSR_UART_INVERTER_RESET_MAGIC_2,
+    };
+
+    return payload != NULL && payload_len == sizeof(reset_command) &&
+           memcmp(payload, reset_command, sizeof(reset_command)) == 0;
 }
 
 /**
@@ -121,6 +136,16 @@ static void update_vsr_motor_command(const vsr_DriveMode* command) {
 }
 
 static void handle_motor_command_payload(const uint8_t* payload, size_t payload_len) {
+    if (is_inverter_reset_command(payload, payload_len)) {
+        esp_err_t result = reset_motor();
+        if (result == ESP_OK) {
+            ESP_LOGI(__func__, "Sent inverter reset command");
+        } else {
+            ESP_LOGE(__func__, "Failed to send inverter reset command: %s", esp_err_to_name(result));
+        }
+        return;
+    }
+
     vsr_DriveMode command = vsr_DriveMode_init_zero;
     if (!decode_motor_command(payload, payload_len, &command)) {
         ESP_LOGE(__func__, "Error decoding motor command payload (len=%u)", (unsigned) payload_len);

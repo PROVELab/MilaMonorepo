@@ -35,8 +35,9 @@ static void printHex(uint8_t value) {
 int16_t defaultPacketRecv(CANPacket* p) {
     // Print the id
     flexiblePrint("Default recv: id 0x");
-    for(int i = 0; i < 4; i++){
-        printHex(((uint8_t*)p->id)[i]);
+    const uint32_t id = (uint32_t)p->id;
+    for (int i = 3; i >= 0; i--) {
+        printHex((uint8_t)(id >> (i * 8)));
     }
 
     // Print each data element

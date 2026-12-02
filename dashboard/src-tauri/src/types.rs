@@ -24,6 +24,7 @@ pub struct RequestedMotorCommand {
 #[derive(Debug)]
 pub enum OutboundCommand {
     Motor(RequestedMotorCommand),
+    InverterReset,
     EmergencyStop,
 }
 

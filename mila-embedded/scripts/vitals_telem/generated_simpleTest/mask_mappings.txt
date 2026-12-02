@@ -1,13 +1,13 @@
 --- Vitals to Telem ---
 Packet Name -> Assigned Mask
 
-CANDataFrame (2 bits): 0 (0b00) <- reversed from canonical 0 (0b00)
-VitalsUpdate (2 bits): 2 (0b10) <- reversed from canonical 1 (0b01)
-unknownCanPacket (5 bits): 1 (0b00001) <- reversed from canonical 16 (0b10000)
-vitalsErr (8 bits): 17 (0b00010001) <- reversed from canonical 136 (0b10001000)
-nodeStatus (9 bits): 145 (0b010010001) <- reversed from canonical 274 (0b100010010)
-dataWarning (10 bits): 401 (0b0110010001) <- reversed from canonical 550 (0b1000100110)
-frameWarning (16 bits): 913 (0b0000001110010001) <- reversed from canonical 35264 (0b1000100111000000)
+VitalsUpdate (1 bits): 0 (0b0) <- reversed from canonical 0 (0b0)
+CANDataFrame (2 bits): 1 (0b01) <- reversed from canonical 2 (0b10)
+unknownCanPacket (5 bits): 3 (0b00011) <- reversed from canonical 24 (0b11000)
+vitalsErr (8 bits): 19 (0b00010011) <- reversed from canonical 200 (0b11001000)
+nodeStatus (9 bits): 147 (0b010010011) <- reversed from canonical 402 (0b110010010)
+dataWarning (10 bits): 403 (0b0110010011) <- reversed from canonical 806 (0b1100100110)
+frameWarning (16 bits): 915 (0b0000001110010011) <- reversed from canonical 51648 (0b1100100111000000)
 
 
 --- Telem to Vitals ---

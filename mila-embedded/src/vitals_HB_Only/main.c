@@ -82,7 +82,7 @@ static void sendAndCheckHeartbeats(void* unused) {
 
 void app_main(void) {
     base_ESP_init();
-    const pecanInit config = {.nodeId = vitalsID, .pin1 = 17, .pin2 = 16};
+    const pecanInit config = {.nodeId = vitalsID, .pin1 = 33, .pin2 = 32};
     pecan_CanInit(config);
 
     if (xTaskCreateStaticPinnedToCore(receiveMessages, "hb_receive", HB_ONLY_STACK_SIZE, NULL,

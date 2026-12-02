@@ -173,7 +173,7 @@ void sendPacket(CANPacket* p) {
         ESP_LOGE(TAG, "Packet Too Big");
         return;
     }
-    ESP_LOGI(TAG, "sending packet with id: %"PRId32, p->id);
+    // ESP_LOGI(TAG, "sending packet with id: %"PRId32, p->id);
     twai_message_t message = {
         // This is the struct used to create and send a CAN message. Generally speaking, only the last 3 fields should
         // ever change.

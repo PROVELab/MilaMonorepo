@@ -21,6 +21,8 @@ const VSR_RETRY_DELAY: Duration = Duration::from_millis(500);
 const VSR_OPEN_SETTLE_DELAY: Duration = Duration::from_millis(500);
 const VSR_FRAME_MAGIC_0: u8 = 0xA5;
 const VSR_FRAME_MAGIC_1: u8 = 0x5A;
+// Must match VSR_UART_INVERTER_RESET_* in the MCU's vsr_uart_shared.h.
+const INVERTER_RESET_PAYLOAD: [u8; 3] = [0xF3, 0x52, 0x01];
 const VSR_FRAME_HEADER_LEN: usize = 4;
 const VSR_PAYLOAD_MAX_LEN: usize = 4096;
 const VSR_STREAM_BUFFER_MAX_LEN: usize = 8 * VSR_PAYLOAD_MAX_LEN;
@@ -246,6 +248,9 @@ fn process_outbound_commands(
                     "sent emergency stop command (mapped to PARK for now)",
                 );
             }
+            OutboundCommand::InverterReset => {
+                push_log_line(&mut state.live_text_logs, "sent inverter reset command");
+            }
         });
     }
 
@@ -259,6 +264,7 @@ fn encode_outbound_command_payload(command: &OutboundCommand) -> Result<Vec<u8>,
             mode: DriveMode::Park,
             cruise_target_rpm: None,
         }),
+        OutboundCommand::InverterReset => Ok(INVERTER_RESET_PAYLOAD.to_vec()),
     }
 }
 

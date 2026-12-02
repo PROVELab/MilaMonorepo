@@ -57,6 +57,24 @@ global enum: vitalsContactorState ={
     allOn = 3
 }
 
+global enum: PD_States ={
+    PD_Off = 0,
+    PD_Precharge = 1,
+    PD_On = 2,
+    Overvoltage_Err = 3,
+    Undervoltage_Err = 4,
+    Overcurrent_Err = 5,
+    under_Current_err = 6,
+}
+global enum: PD_errorSource={
+    batteryIssue = 0,
+    Switch1 = 1,
+    Switch2 = 2,
+    Both_Switches = 3
+}
+#Log precharge Err seperately, if any of these errors occured during precharge.
+
+
 #flags for status Updates. The data sent will just be this flag
 global enum: statusUpdates = {
     initFlag =                      0,

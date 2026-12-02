@@ -3,15 +3,15 @@ public final class Constants {
     private Constants() {}
 
     //generated Constants
-    public static final int numberOfNodes = 5;
-    public static final int totalNumFrames = 9;
+    public static final int numberOfNodes = 6;
+    public static final int totalNumFrames = 10;
     public static final int numVitalsToTelemPackets = 7;
 
     //Explicilty defined in sensors.def constants
     public static final int pointsPerData = 8;		// 8
     public static final int nodeIDSizeBits  = 7;		//  7
     public static final int slowestNodeCount  = 3;		//  3
-    public static final int nodeCount = 5;		// 5
+    public static final int nodeCount = 6;		// 6
     public static final int maxFrameCntBits = 2;		// 2
     public static final int maxDataInFrameBits = 4;		// 4
 
@@ -80,6 +80,27 @@ public final class Constants {
 		public static final int allOn = 3;	// 3
 	}
 
+	// global enum PD_States
+	public static final class PD_States {
+		private PD_States() {}
+		public static final int PD_Off = 0;	// 0
+		public static final int PD_Precharge = 1;	// 1
+		public static final int PD_On = 2;	// 2
+		public static final int Overvoltage_Err = 3;	// 3
+		public static final int Undervoltage_Err = 4;	// 4
+		public static final int Overcurrent_Err = 5;	// 5
+		public static final int under_Current_err = 6;	// 6
+	}
+
+	// global enum PD_errorSource
+	public static final class PD_errorSource {
+		private PD_errorSource() {}
+		public static final int batteryIssue = 0;	// 0
+		public static final int Switch1 = 1;	// 1
+		public static final int Switch2 = 2;	// 2
+		public static final int Both_Switches = 3;	// 3
+	}
+
 	// global enum statusUpdates
 	public static final class statusUpdates {
 		private statusUpdates() {}
@@ -109,5 +130,5 @@ public final class Constants {
 		public static final int resetTimerError = 2;	// 2
 	}
 
-	public static final int[] nodeIDs = new int[]{ 3, 7, 8, 9, 10 };
+	public static final int[] nodeIDs = new int[]{ 3, 7, 8, 9, 10, 12 };
 }

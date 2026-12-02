@@ -355,7 +355,7 @@ void selfPowerStatusCheck(const selfPowerStatus_t* statuses, int num_channels, i
     for (int i = 0; i < num_channels; ++i) {
         const selfPowerStatus_t s = statuses[i];
         if (s == NOTHING_TO_READ || s == READ_FAILURE) {
-            // ESP_LOGW(TAG, "SelfPower channel %d read failed with status %d", i, s);
+            ESP_LOGW(TAG, "SelfPower channel %d read failed with status %d", i, s);
             // sendStatusUpdate(s, id);
         }
         if (s == INIT_FAILURE) any_init_failure = true;

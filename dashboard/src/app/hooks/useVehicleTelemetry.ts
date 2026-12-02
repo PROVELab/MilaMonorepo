@@ -131,6 +131,15 @@ export function useVehicleTelemetry(pollIntervalMs = 100) {
     }
   }, [runtime]);
 
+  const resetInverter = useCallback(async () => {
+    if (runtime !== "tauri") return;
+    try {
+      await invoke("reset_inverter");
+    } catch (error) {
+      console.error("failed to send inverter reset", error);
+    }
+  }, [runtime]);
+
   return useMemo(
     () => ({
       snapshot,
@@ -146,7 +155,8 @@ export function useVehicleTelemetry(pollIntervalMs = 100) {
       increaseCruiseBy10: () => adjustCruiseRpm(CRUISE_FINE_STEP_RPM),
       increaseCruiseBy50: () => adjustCruiseRpm(CRUISE_COARSE_STEP_RPM),
       engageEmergencyStop,
+      resetInverter,
     }),
-    [adjustCruiseRpm, changeDriveMode, engageEmergencyStop, runtime, snapshot],
+    [adjustCruiseRpm, changeDriveMode, engageEmergencyStop, resetInverter, runtime, snapshot],
   );
 }

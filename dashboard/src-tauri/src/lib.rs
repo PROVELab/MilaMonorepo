@@ -33,6 +33,11 @@ fn engage_emergency_stop(state: tauri::State<DashboardState>) -> Result<(), Stri
 }
 
 #[tauri::command]
+fn reset_inverter(state: tauri::State<DashboardState>) -> Result<(), String> {
+    state.reset_inverter()
+}
+
+#[tauri::command]
 async fn get_vsr_field_analysis(
     section_id: String,
     field_key: String,
@@ -75,6 +80,7 @@ pub fn run() {
             get_vehicle_snapshot,
             send_motor_command,
             engage_emergency_stop,
+            reset_inverter,
             get_vsr_field_analysis
         ])
         .setup(|app| {

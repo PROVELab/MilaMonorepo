@@ -6,9 +6,13 @@
 #include <stddef.h> // For size_t
 #define myId 10
 #define numFrames 2
-#define node_numData 7
+#define node_numData 8
 
 #define SENSOR_HAS_COMMANDS
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // ----- setCoolantDutyCycle -----
 typedef struct __attribute__((packed)) {
@@ -25,16 +29,21 @@ typedef struct __attribute__((packed)) {
 void onsetCoolantFrequency_HZ(setCoolantFrequency_HZ_args_t args);
 
 int32_t collect_LV_Battery_mV(bool* cancelFrameSend);
-int32_t collect_LV_Battery_mA(bool* cancelFrameSend);
-int32_t collect_CoolantAvgCurrent_mA(bool* cancelFrameSend);
-int32_t collect_CoolantPeakCurrent_mA(bool* cancelFrameSend);
-int32_t collect_Coolant_Freq_kHz(bool* cancelFrameSend);
-int32_t collect_CoolantDutyCycle(bool* cancelFrameSend);
-int32_t collect_CoolantDriver_Fault(bool* cancelFrameSend);
+int32_t collect_Switch_1_mV(bool* cancelFrameSend);
+int32_t collect_Switch_2_mV(bool* cancelFrameSend);
+int32_t collect_Switch_1_On(bool* cancelFrameSend);
+int32_t collect_Switch_2_On(bool* cancelFrameSend);
+int32_t collect_Switch_1_mA(bool* cancelFrameSend);
+int32_t collect_Switch_2_mA(bool* cancelFrameSend);
+int32_t collect_PD_State(bool* cancelFrameSend);
+
+#ifdef __cplusplus
+}
+#endif
 
 #define SENSOR_MAX_RECV_DATA_FIELDS 1
 #define SENSOR_RECV_MASK_BITS 1
 
-#define dataCollectorsList collect_LV_Battery_mV, collect_LV_Battery_mA, collect_CoolantAvgCurrent_mA, collect_CoolantPeakCurrent_mA, collect_Coolant_Freq_kHz, collect_CoolantDutyCycle, collect_CoolantDriver_Fault
+#define dataCollectorsList collect_LV_Battery_mV, collect_Switch_1_mV, collect_Switch_2_mV, collect_Switch_1_On, collect_Switch_2_On, collect_Switch_1_mA, collect_Switch_2_mA, collect_PD_State
 
 #endif

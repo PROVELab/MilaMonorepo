@@ -111,9 +111,9 @@ void app_main() {
 
     // Send data to the motor task
     //temporarily commented out since no motor connected
-    // start_send_motor_task();
+    start_send_motor_task();
     start_vsr_stream_task();
     start_mcu_health_task();
-    // start_motor_command_rx_task();
+    start_motor_command_rx_task();
     ESP_LOGI(__func__, "Started motor tasks");
 }

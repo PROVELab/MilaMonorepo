@@ -71,6 +71,23 @@ public final class CommandRecords {
         vitalsContactorState_entries.add(new EnumEntry("allOn", 3));
         ENUMS.put("vitalsContactorState", vitalsContactorState_entries);
 
+        List<EnumEntry> PD_States_entries = new ArrayList<>();
+        PD_States_entries.add(new EnumEntry("PD_Off", 0));
+        PD_States_entries.add(new EnumEntry("PD_Precharge", 1));
+        PD_States_entries.add(new EnumEntry("PD_On", 2));
+        PD_States_entries.add(new EnumEntry("Overvoltage_Err", 3));
+        PD_States_entries.add(new EnumEntry("Undervoltage_Err", 4));
+        PD_States_entries.add(new EnumEntry("Overcurrent_Err", 5));
+        PD_States_entries.add(new EnumEntry("under_Current_err", 6));
+        ENUMS.put("PD_States", PD_States_entries);
+
+        List<EnumEntry> PD_errorSource_entries = new ArrayList<>();
+        PD_errorSource_entries.add(new EnumEntry("batteryIssue", 0));
+        PD_errorSource_entries.add(new EnumEntry("Switch1", 1));
+        PD_errorSource_entries.add(new EnumEntry("Switch2", 2));
+        PD_errorSource_entries.add(new EnumEntry("Both_Switches", 3));
+        ENUMS.put("PD_errorSource", PD_errorSource_entries);
+
         List<EnumEntry> statusUpdates_entries = new ArrayList<>();
         statusUpdates_entries.add(new EnumEntry("initFlag", 0));
         statusUpdates_entries.add(new EnumEntry("canRecoveryFlag", 1));
