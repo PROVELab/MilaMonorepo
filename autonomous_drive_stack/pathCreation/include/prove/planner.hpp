@@ -19,8 +19,11 @@ struct OccupancyGrid {
 };
 
 struct Config {
-    double wheelbase = 1.6;
-    double max_steering = 0.42;
+    // Values reported for the Mila simulation asset; confirm against the
+    // authoritative vehicle before use.
+    double wheelbase = 2.78;
+    double max_steering = 0.5;
+    double min_turn_radius = 5.09;
     // Rectangle relative to the rear axle, including overhangs.
     double front_extent = 2.0, rear_extent = 0.8, half_width = 0.75;
     double safety_margin = 0.35;
@@ -33,7 +36,8 @@ struct Config {
 };
 
 // Steering and curvature describe the incoming arc ending at this point.
-struct PathPoint { Pose pose; double steering = 0.0, curvature = 0.0; };
+// arc_length is cumulative distance from the start in meters.
+struct PathPoint { Pose pose; double steering = 0.0, curvature = 0.0, arc_length = 0.0; };
 struct Result {
     bool success = false;
     std::string reason;
@@ -45,5 +49,21 @@ struct Result {
 
 // Forward-only Hybrid A*. An unsuccessful result always has an empty path.
 Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& config = {});
+
+enum class DestinationStatus { path_ready, destination_reached, no_path };
+
+struct DestinationResult {
+    DestinationStatus status = DestinationStatus::no_path;
+    // On path_ready, path.path.back() is the local endpoint. On
+    // destination_reached, it contains the current pose only.
+    Result path;
+};
+
+// Replan from the latest pose towards a fixed destination. horizon_m limits
+// the local path by arc length (rounded up to a whole motion primitive), not
+// the final trip length. The destination can lie outside the observed grid.
+// Failure always returns no_path with an empty path.
+DestinationResult planToDestination(const OccupancyGrid& grid, Pose start, Pose destination,
+                                    double horizon_m = 10.0, const Config& config = {});
 
 }  // namespace prove::planning

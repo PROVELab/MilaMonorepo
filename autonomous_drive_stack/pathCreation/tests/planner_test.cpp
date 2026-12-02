@@ -37,12 +37,16 @@ void validPath(const Result& result, Pose start, Pose goal, const Config& config
               "path exceeds the steering limit");
         check(std::abs(point.curvature) <= std::tan(config.max_steering) / config.wheelbase + 1e-6,
               "path exceeds the curvature limit");
+        check(std::abs(point.curvature) <= 1.0 / config.min_turn_radius + 1e-9,
+              "path exceeds the minimum turning radius");
         check(std::abs(point.curvature - std::tan(point.steering) / config.wheelbase) < 1e-6,
               "steering and curvature disagree");
     }
     for (std::size_t i = 1; i < result.path.size(); ++i) {
         const auto& previous = result.path[i - 1].pose;
         const auto& point = result.path[i];
+        check(point.arc_length > result.path[i - 1].arc_length,
+              "cumulative path distance must increase");
         const double dx = point.pose.x - previous.x;
         const double dy = point.pose.y - previous.y;
         const double yaw_change = std::remainder(point.pose.yaw - previous.yaw,
@@ -176,7 +180,9 @@ void staticScenario(std::size_t index) {
     }
     if (!scene.left.empty()) {
         bool followed_bend = false;
-        for (const auto& p : result.path) followed_bend |= p.pose.x > 17 && p.pose.x < 23 && p.pose.y > 7;
+        // Either side of the drum is valid. The lower route can stay below
+        // y=7 while still following the bend with a fully collision-free body.
+        for (const auto& p : result.path) followed_bend |= p.pose.x > 17 && p.pose.x < 23 && p.pose.y > 6.5;
         check(followed_bend, scene.name + ": must follow the lane bend");
         // Confirm that an apparently convenient straight shortcut is unavailable.
         check(!clearFootprint(map.grid, {20,5,0}, scene.config), scene.name + ": outside-lane shortcut must be blocked");

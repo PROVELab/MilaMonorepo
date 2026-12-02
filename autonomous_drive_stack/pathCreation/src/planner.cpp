@@ -73,23 +73,23 @@ struct Hash {
         return h;
     }
 };
-struct Node { Pose pose; double g; std::size_t parent; int steering; };
+struct Node { Pose pose; double g; std::size_t parent; int steering; double distance; };
 struct QueueItem {
     double f; std::size_t node;
     bool operator>(const QueueItem& o) const { return f > o.f; }
 };
 
 bool valid(const OccupancyGrid& g, Pose start, Pose goal, const Config& c) {
-    const std::array<double, 14> nums = {g.resolution, g.origin_x, g.origin_y, c.wheelbase,
+    const std::array<double, 15> nums = {g.resolution, g.origin_x, g.origin_y, c.wheelbase,
         c.max_steering, c.front_extent, c.rear_extent, c.half_width, c.safety_margin,
-        c.primitive_length, c.goal_tolerance, c.goal_yaw_tolerance, c.steering_penalty, c.steering_change_penalty};
+        c.primitive_length, c.goal_tolerance, c.goal_yaw_tolerance, c.steering_penalty, c.steering_change_penalty, c.min_turn_radius};
     for (double v : nums) if (!std::isfinite(v)) return false;
     if (!finitePose(start) || !finitePose(goal) || g.width == 0 || g.height == 0 ||
         g.width > std::numeric_limits<std::size_t>::max() / g.height ||
         g.cells.size() != g.width * g.height || g.resolution <= 0 ||
         !std::isfinite(g.origin_x + g.width * g.resolution) ||
         !std::isfinite(g.origin_y + g.height * g.resolution) ||
-        c.wheelbase <= 0 || c.max_steering <= 0 || c.max_steering >= pi / 2 ||
+        c.wheelbase <= 0 || c.max_steering <= 0 || c.max_steering >= pi / 2 || c.min_turn_radius <= 0 ||
         c.front_extent <= 0 || c.rear_extent < 0 || c.half_width <= 0 || c.safety_margin < 0 ||
         c.primitive_length <= 0 || c.goal_tolerance < 0 || c.goal_yaw_tolerance < 0 ||
         c.goal_yaw_tolerance > pi || c.steering_penalty < 0 || c.steering_change_penalty < 0 ||
@@ -105,13 +105,15 @@ bool valid(const OccupancyGrid& g, Pose start, Pose goal, const Config& c) {
 }
 }  // namespace
 
-Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg) {
+static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg,
+                       double horizon) {
     Result result;
     if (!valid(grid, start, goal, cfg)) { result.reason = "invalid grid, pose, or configuration"; return result; }
     start.yaw = angle(start.yaw); goal.yaw = angle(goal.yaw);
     if (!footprintFree(grid, cfg, start)) { result.reason = "start footprint blocked or outside grid"; return result; }
-    const std::array<double, 5> steers = {-cfg.max_steering, -cfg.max_steering / 2.0, 0.0,
-                                           cfg.max_steering / 2.0, cfg.max_steering};
+    const double steering_limit = std::min(cfg.max_steering, std::atan(cfg.wheelbase / cfg.min_turn_radius));
+    const std::array<double, 5> steers = {-steering_limit, -steering_limit / 2.0, 0.0,
+                                           steering_limit / 2.0, steering_limit};
     const auto keyFor = [&](Pose p, int steer) {
         int heading = static_cast<int>(std::floor((angle(p.yaw) + pi) * cfg.heading_bins / two_pi + 0.5)) % cfg.heading_bins;
         return Key{static_cast<std::size_t>(std::floor((p.x - grid.origin_x) / grid.resolution)),
@@ -120,6 +122,15 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
     const auto heuristic = [&](Pose p) { return std::max(0.0, std::hypot(p.x - goal.x, p.y - goal.y) - cfg.goal_tolerance); };
     const auto reached = [&](Pose p) { return std::hypot(p.x - goal.x, p.y - goal.y) <= cfg.goal_tolerance &&
         (!cfg.require_goal_yaw || std::abs(angle(p.yaw - goal.yaw)) <= cfg.goal_yaw_tolerance); };
+    const double initial_distance = std::hypot(start.x - goal.x, start.y - goal.y);
+    // A horizon applies to local plans; a final goal reached sooner takes
+    // precedence. An intermediate endpoint must make progress towards it.
+    const bool use_horizon = horizon > 0;
+    const auto localReached = [&](Pose p, double travel) {
+        return use_horizon && travel >= horizon &&
+               std::hypot(p.x - goal.x, p.y - goal.y) <=
+                   initial_distance - std::min(cfg.primitive_length, horizon * 0.5);
+    };
     const double body_radius = std::hypot(std::max(cfg.front_extent, cfg.rear_extent) + cfg.safety_margin,
                                           cfg.half_width + cfg.safety_margin);
     const auto sampleCount = [&](double curvature) {
@@ -127,7 +138,7 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
                                                      (grid.resolution * 0.25))));
     };
     std::vector<Node> nodes;
-    nodes.push_back({start, 0.0, 0, 2});
+    nodes.push_back({start, 0.0, 0, 2, 0.0});
     std::unordered_map<Key, std::size_t, Hash> best;
     best[keyFor(start, 2)] = 0;
     std::priority_queue<QueueItem, std::vector<QueueItem>, std::greater<QueueItem>> open;
@@ -138,7 +149,8 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
         auto known = best.find(keyFor(node.pose, node.steering));
         if (known == best.end() || known->second != item.node) continue;
         ++result.expanded;
-        if (reached(node.pose)) {
+        if (reached(node.pose) || localReached(node.pose, node.distance)) {
+            const bool reached_final = reached(node.pose);
             std::vector<std::size_t> chain;
             for (std::size_t i = item.node; i != 0; i = nodes[i].parent) chain.push_back(i);
             std::reverse(chain.begin(), chain.end());
@@ -160,6 +172,7 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
             const auto evaluate = [&](const std::vector<double>& u, std::vector<PathPoint>* output) {
                 Pose p = start;
                 if (output) { output->clear(); output->push_back({p, 0.0, 0.0}); }
+                double length = 0.0;
                 for (double steering : u) {
                     const double curvature = std::tan(steering) / cfg.wheelbase;
                     const int count = sampleCount(curvature);
@@ -169,10 +182,11 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
                     for (int j = 1; j <= count; ++j) {
                         p = integrate(parent, curvature, step * j);
                         if (!footprintFree(grid, cfg, p, extra)) return false;
-                        if (output) output->push_back({p, steering, curvature});
+                        if (output) output->push_back({p, steering, curvature, length + step * j});
                     }
+                    length += cfg.primitive_length;
                 }
-                return reached(p);
+                return reached_final ? reached(p) : localReached(p, u.size() * cfg.primitive_length);
             };
             if (cfg.smooth_path && !controls.empty()) {
                 double best_score = score(controls);
@@ -182,7 +196,7 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
                         const double saved = controls[i];
                         double best_value = saved;
                         for (double delta : {-step, step}) {
-                            controls[i] = std::clamp(saved + delta, -cfg.max_steering, cfg.max_steering);
+                            controls[i] = std::clamp(saved + delta, -steering_limit, steering_limit);
                             const double candidate = score(controls);
                             if (candidate + 1e-12 < best_score && evaluate(controls, nullptr)) {
                                 best_score = candidate;
@@ -198,16 +212,22 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
                 }
             }
             result.path.push_back({start, 0.0, 0.0});
+            double length = 0.0;
             for (std::size_t i : chain) {
                 const Node& child = nodes[i];
                 const Pose parent = nodes[child.parent].pose;
                 const double steer = steers[child.steering], curve = std::tan(steer) / cfg.wheelbase;
                 const int count = sampleCount(curve);
                 for (int j = 1; j <= count; ++j)
-                    result.path.push_back({integrate(parent, curve, cfg.primitive_length * j / count), steer, curve});
+                    result.path.push_back({integrate(parent, curve, cfg.primitive_length * j / count), steer, curve,
+                                           length + cfg.primitive_length * j / count});
+                length += cfg.primitive_length;
             }
             result.cost = node.g; result.success = true; return result;
         }
+        // Do not search beyond the local horizon if this endpoint has not
+        // made sufficient progress; the next update must supply a new pose.
+        if (use_horizon && node.distance >= horizon) continue;
         for (int si = 0; si < static_cast<int>(steers.size()); ++si) {
             const double steer = steers[si], curve = std::tan(steer) / cfg.wheelbase;
             const int count = sampleCount(curve);
@@ -227,12 +247,31 @@ Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg)
             auto it = best.find(key);
             if (it != best.end() && cost >= nodes[it->second].g) continue;
             const std::size_t id = nodes.size();
-            nodes.push_back({next, cost, item.node, si});
+            nodes.push_back({next, cost, item.node, si, node.distance + cfg.primitive_length});
             best[key] = id;
             open.push({cost + heuristic(next), id});
         }
     }
     result.reason = result.expanded >= cfg.max_expansions ? "search expansion limit reached" : "no collision-free path";
     return result;
+}
+
+Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg) {
+    return planImpl(grid, start, goal, cfg, 0.0);
+}
+
+DestinationResult planToDestination(const OccupancyGrid& grid, Pose start, Pose destination,
+                                    double horizon_m, const Config& cfg) {
+    DestinationResult out;
+    if (!std::isfinite(horizon_m) || horizon_m <= 0.0) {
+        out.path.reason = "invalid local planning horizon";
+        return out;
+    }
+    out.path = planImpl(grid, start, destination, cfg, horizon_m);
+    if (!out.path.success) return out;
+    const bool at_destination = std::hypot(start.x - destination.x, start.y - destination.y) <= cfg.goal_tolerance &&
+        (!cfg.require_goal_yaw || std::abs(angle(start.yaw - destination.yaw)) <= cfg.goal_yaw_tolerance);
+    out.status = at_destination ? DestinationStatus::destination_reached : DestinationStatus::path_ready;
+    return out;
 }
 }  // namespace prove::planning

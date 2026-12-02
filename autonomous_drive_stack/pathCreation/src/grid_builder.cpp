@@ -165,4 +165,37 @@ GridBuildResult buildOccupancyGrid(const GridGeometry& g, const Polygon& drivabl
     out.grid = std::move(grid);
     return out;
 }
+
+GridBuildResult overlayOccupiedPolygons(const OccupancyGrid& base,
+                                        const std::vector<Polygon>& polygons) {
+    GridBuildResult out;
+    constexpr std::size_t max_cells = 10000000;
+    if (!base.width || !base.height || base.width > max_cells / base.height ||
+        base.cells.size() != base.width * base.height ||
+        !std::isfinite(base.resolution) || base.resolution <= 0 ||
+        !std::isfinite(base.origin_x) || !std::isfinite(base.origin_y) ||
+        !std::isfinite(base.origin_x + base.width * base.resolution) ||
+        !std::isfinite(base.origin_y + base.height * base.resolution) ||
+        base.origin_x + base.resolution == base.origin_x ||
+        base.origin_y + base.resolution == base.origin_y) {
+        out.reason = "invalid base grid"; return out;
+    }
+    for (const auto& p : polygons) {
+        if (!validPolygon(p)) { out.reason = "invalid obstacle polygon"; return out; }
+    }
+    out.grid = base;
+    for (std::size_t y = 0; y < base.height; ++y) {
+        for (std::size_t x = 0; x < base.width; ++x) {
+            const Square cell{base.origin_x + x * base.resolution,
+                              base.origin_y + y * base.resolution,
+                              base.origin_x + (x + 1) * base.resolution,
+                              base.origin_y + (y + 1) * base.resolution};
+            for (const auto& p : polygons) {
+                if (hitsPolygon(cell, p)) { out.grid.cells[y * base.width + x] = 100; break; }
+            }
+        }
+    }
+    out.success = true;
+    return out;
+}
 } // namespace prove::planning

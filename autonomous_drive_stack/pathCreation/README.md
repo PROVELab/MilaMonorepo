@@ -20,6 +20,8 @@ cmake -S autonomous_drive_stack/pathCreation -B /tmp/prove-planner-build
 cmake --build /tmp/prove-planner-build
 ctest --test-dir /tmp/prove-planner-build --output-on-failure
 /tmp/prove-planner-build/planner_updates_example
+/tmp/prove-planner-build/destination_updates_example
+/tmp/prove-planner-build/assumed_demo_example
 ```
 
 If your on Windows: 
@@ -32,6 +34,48 @@ ctest --test-dir build/prove-planner -C Debug --output-on-failure
 
 The standalone build does not need the Ouster SDK. The library is also added to
 the main autonomy stack's CMake build.
+
+## Isaac Sim demo: assumed area
+
+For a demo without boundary or visibility inputs, `prove/simulation.hpp` offers
+`buildAssumedDemoGrid`. The caller chooses an axis-aligned rectangular grid; the
+function assumes the whole interior is drivable and visible and marks the grid
+perimeter and outside blocked. It then overlays the supplied 3D detections as
+obstacles. This is an explicit simulation assumption, not a measurement of the
+course or sensor coverage. Detections do not reveal occluded, missed, or
+out-of-view objects, so this mode is not a substitute for a real drivable-area
+and visibility source on the vehicle.
+
+The standalone `assumed_demo_example` uses fabricated snapshots in an example
+40 m by 12 m rectangle. It shows a straight local path and then a detour when an
+obstacle is reported. Its rectangle, timing limits, vehicle dimensions, start,
+goal, and 10 m horizon are examples to configure for the actual simulation.
+
+For the simulated ROS integration, pass the configured grid geometry, a fresh
+snapshot header, and converted detections to the demo builder:
+
+```cpp
+auto detections = prove::planning::fromVisionDetection3DArray(msg);
+auto grid = prove::planning::buildAssumedDemoGrid(
+    demo_area_geometry, planning_snapshot_header, detections, timing);
+if (!grid.success) {
+    // Clear the previously published path and request a stop.
+    return;
+}
+auto result = prove::planning::planToDestination(
+    grid.grid, current_rear_axle_pose, final_destination, local_horizon_m, config);
+// Publish the result; clear/stop on no_path.
+```
+
+The configured rectangle, detection boxes, localization pose, and destination
+must be in the same ground-aligned frame. Choose the rectangle to cover the
+intended simulator course and vehicle footprint. Each fresh update rebuilds the
+rectangle from scratch and assumes the detection list is complete, so an object
+omitted from a later list is no longer blocked. A missing or stale message is
+not a fresh empty list and must cause the integration to clear the path and
+stop. Frame/timestamp checks still apply. The example does not connect to Isaac
+Sim: ROS subscription, transforms, localization, and path publication still
+need the team's topic and frame details.
 
 ## Visualize the test scenes
 
@@ -90,10 +134,89 @@ ctest --test-dir build/prove-planner -C Debug --output-on-failure -R "static_|la
 
 ## Data contract
 
-Include `prove/grid_builder.hpp` to build a map and `prove/planner.hpp` to plan
-on it whenever a new consistent perception/localization snapshot is ready.
-Both calls are synchronous; the caller owns scheduling and communication. The
-example shows handling both successful and failed results.
+The grid builder, detection adapter, and planner are synchronous C++ components;
+the caller owns scheduling and communication. The examples show handling both
+successful and failed results. This repository does not yet contain a ROS
+subscriber, TF integration, localization input, or a path publisher.
+
+### Perception 3D detections
+
+`prove/detections.hpp` accepts the fields in a ROS 2
+[`vision_msgs/Detection3DArray`](https://github.com/ros-perception/vision_msgs/blob/ros2/vision_msgs/msg/Detection3DArray.msg).
+`fromVisionDetection3DArray` copies the array and detection headers, box center,
+orientation, dimensions, detection ID, and classification IDs/scores. The
+collision geometry comes from `bbox`, **not** the class hypothesis pose. Every
+valid detection is marked occupied, regardless of class, score, or an empty
+classification list; ID and classification are retained as metadata only. The
+hypothesis pose/covariance are not used as a bounding box or as an uncertainty
+margin. Configure any extra margin based on a confirmed sensor error model.
+
+`overlayDetections3D` projects all eight corners of every 3D box into the
+ground plane and marks every touched cell occupied. The whole projected box is
+considered an obstacle, including boxes above the road; there is no height or
+class filtering. Vehicle dimensions and their safety margin are still checked
+separately by the planner. Invalid dimensions, missing orientation, bad
+timestamps, or frame mismatches fail the entire update with an empty grid.
+
+The overlay must start from a separately supplied base grid containing the
+verified course boundaries and known/unknown space. It only adds occupied
+cells—it never turns unknown cells free. An empty detection array means no
+boxes were reported, **not** that the area is known clear. Detection lists by
+themselves do not provide road boundaries, visibility or occluded space, the
+vehicle pose, or a final destination. The system must obtain those separately
+and retain previously detected obstacles or mark areas unknown until new
+evidence supports clearing them. This library does not track obstacle history.
+
+All box headers, the array header, the base grid, the current rear-axle pose,
+and the goal must use the same ground-aligned metric frame. The adapter rejects
+different frame IDs and does not perform TF transforms. If detections are in a
+sensor/optical frame, the integration must transform each complete 3D box using
+the correct timestamp before calling the adapter—changing a frame label is not
+a transform. The caller must configure `DetectionTiming` with the current time,
+the permitted age, future tolerance, and snapshot skew, all using the same ROS
+clock. The adapter checks each header against those limits, but the caller must
+also reject out-of-order updates, detect missing messages, synchronize the grid
+and localization, and stop controls when data or transforms are unavailable.
+
+In a future ROS callback, after validating the base grid and obtaining a
+same-frame, same-time localization snapshot and goal, the integration is:
+
+```cpp
+// msg is a vision_msgs::msg::Detection3DArray. Include
+// <vision_msgs/msg/detection3_d_array.hpp> and "prove/detections.hpp".
+auto detections = prove::planning::fromVisionDetection3DArray(msg);
+auto update = prove::planning::overlayDetections3D(
+    base_grid, planning_snapshot_header, detections, timing);
+if (!update.success) {
+    // Clear the previously published path and request a stop.
+    return;
+}
+auto result = prove::planning::planToDestination(
+    update.grid, rear_axle_pose, final_destination, local_horizon_m, config);
+// Publish the new path/status, and clear/stop on no_path.
+```
+
+`planning_snapshot_header`, `timing`, `base_grid`, the pose, goal, horizon,
+and config must come from the integration; there are no safe assumed topic names
+or timing thresholds. The template can be used with generated ROS messages, but
+the standalone tests use matching stand-ins and do not test a ROS subscription.
+
+### Final destination and local paths
+
+The optional `planToDestination` API accepts a fixed destination and makes a
+local path toward it. Its horizon defaults to 10 m of path length, rounded up
+to one motion primitive; configure it to fit within known observed space.
+Replan on fresh updates with the same final destination transformed into the
+current grid frame. `path_ready` provides waypoints, `destination_reached`
+means the current pose is already within the goal tolerance, and `no_path`
+requires clearing the path and stopping. Reaching the local path endpoint alone
+is not final arrival. The example `destination_updates_example` simulates this
+handoff; it does not simulate vehicle dynamics or connect to ROS.
+
+This is not a global route planner. A local path can encounter a dead end or
+fail where a route must initially move away from the destination. It never
+creates a path through unknown cells. Coordinate final destination and local
+route handling with the other teams before using this on the vehicle.
 
 ### From perception geometry to a grid
 
@@ -145,15 +268,17 @@ for each accepted snapshot so old obstacle locations are not silently retained.
   non-drivable regions/boundaries as occupied, and unobserved regions as
   unknown. Do not treat missing observations as free space. A rotated map
   origin must be transformed/resampled before calling this planner.
-- Provide an explicit goal pose in the map frame. The planner ends within
-  `goal_tolerance` of its position; heading is checked only when
-  `require_goal_yaw` is enabled. It does not create a 30 m goal or extend a
-  path through unobserved space. A caller may choose a reachable goal using
-  route or boundary information, and should account for the vehicle footprint
-  fitting inside the observed map at the goal.
+- Provide an explicit goal pose in the map frame. The direct `plan` call ends
+  within `goal_tolerance` of its position; heading is checked only when
+  `require_goal_yaw` is enabled. `planToDestination` may return an intermediate
+  local path first. Neither extends a path through unknown space, and the
+  vehicle footprint must fit inside the observed map along the path.
 - A successful result contains the rear-axle path sampled along bicycle-model
-  arcs, including yaw, steering angle, and curvature. Each point's steering and
-  curvature describe the incoming arc. The first point is the start pose. The
+  arcs, including yaw, steering angle, curvature, and cumulative arc length
+  `arc_length` in meters. Each point's steering and curvature describe the
+  incoming arc. The first point is the rear-axle start pose, with zero arc length.
+  Point spacing is variable and depends on grid resolution and curvature; use
+  the supplied arc lengths rather than assuming constant spacing. The
   path is geometry only: it contains no speed, timing, acceleration, or stop
   command. Controls must agree on and implement a safe speed profile and path
   tracking behavior. The result may stop short of the exact goal by the allowed
@@ -175,7 +300,11 @@ implemented by this library. No update rate is guaranteed.
 
 ## Vehicle configuration and limits
 
-The `Config` defaults are example values, **not verified Mila measurements**.
+The default 2.78 m wheelbase, 0.5 rad steering limit, and 5.09 m minimum turn
+radius are based on the control team's reported simulation asset. The planner
+enforces the stricter of the steering and radius limits. The team still needs
+to confirm the authoritative vehicle asset and physical dimensions; all other
+footprint and margin defaults remain example values.
 Before vehicle use, set wheelbase, steering limit, front and rear extents from
 the rear axle, half-width, and safety margin to measured values. The rectangular
 footprint is checked against occupied and unknown cells and the map edge along
@@ -193,7 +322,9 @@ the original search cost. It limits curvature using the steering
 limit and wheelbase, but it does not impose steering rate, acceleration, jerk,
 vehicle dynamics, or obstacle motion. The steering-change penalty is not a
 physical steering-rate guarantee: the smoothed path can still have abrupt
-steering changes. A speed profile and actuator limits are needed to determine
+steering changes and does not yet satisfy the controls team's requested
+curvature continuity or 1.6 m transition at 6 m/s. Do not hand this path to
+controls as a verified actuator-feasible trajectory. A speed profile and actuator limits are needed to determine
 whether the car can follow it. The initial steering cost assumes zero
 steering. Search is discretized, forward-only, and has
 an expansion limit: failure does not prove no feasible path exists. It does not

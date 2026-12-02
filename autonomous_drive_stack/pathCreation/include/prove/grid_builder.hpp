@@ -56,4 +56,10 @@ GridBuildResult buildOccupancyGrid(const GridGeometry& geometry,
                                    const std::vector<Polygon>& polygons = {},
                                    const std::vector<BoxObstacle>& boxes = {});
 
+// Mark cells touched by obstacle polygons occupied without clearing any other
+// cells. In particular, unknown cells never become free. Returns a new grid;
+// on failure the result grid is empty and the input grid is unchanged.
+GridBuildResult overlayOccupiedPolygons(const OccupancyGrid& base,
+                                        const std::vector<Polygon>& polygons);
+
 }  // namespace prove::planning
