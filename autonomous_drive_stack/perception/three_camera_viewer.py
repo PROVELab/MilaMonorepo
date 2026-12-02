@@ -23,6 +23,7 @@ def stamp_key(stamp):
 class Cameras(Node):
     def __init__(self):
         super().__init__('three_camera_viewer')
+        self.require_detections = self.declare_parameter('require_detections', True).value
         self.subs = [
             self.create_subscription(
                 Image, f'/camera/{name}/image_raw',
@@ -37,7 +38,7 @@ class Cameras(Node):
                 lambda msg, n=name: self.receive_detections(n, msg),
                 qos_profile_sensor_data
             ) for name in names
-        ]
+        ] if self.require_detections else []
     
     #receive bounding boxes instead of running yolo again 
     def receive_detections(self, name, msg):
@@ -94,7 +95,11 @@ class Cameras(Node):
                 if len(image_buffers[name]) > 30:
                     image_buffers[name].popitem(last=False)
 
-                match_frames(name, key)
+                if self.require_detections:
+                    match_frames(name, key)
+                else:
+                    frames[name] = image_buffers[name].pop(key)
+                    detections[name] = []
         except (ValueError, cv2.error):
             pass
 def match_frames(name, key):
@@ -151,7 +156,7 @@ def process():
 class Web(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
-            data = b'<body style="background:#111;color:white;text-align:center"><h2>PROVE Live YOLO</h2><img src="/stream" width="100%"></body>'
+            data = b'<body style="background:#111;color:white;text-align:center"><h2>PROVE Camera Viewer</h2><img src="/stream" width="100%"></body>'
             self.send_response(200)
             self.send_header('Content-Type','text/html')
             self.end_headers()
