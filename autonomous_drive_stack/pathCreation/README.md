@@ -140,25 +140,45 @@ steps through path samples, not physical time or intermediate search states.
 Grid-only cases do not run the planner; malformed-input tests have no spatial
 scene. Re-run the executable after changing inputs or planner code.
 
-The shared scenarios also include five harder static cases:
+The shared scenarios also include six harder static cases:
 
 - Staggered parked cars requiring a route above one car and below the next.
 - Construction clutter with a drum, angled barrier, and irregular debris.
 - An offset approach through a 3.5 m gate between barriers.
 - Ordered left/right lane boundaries forming an S bend, with a static drum.
 - The same lane blocked by a barrier; planning must fail with an empty path.
+- A goal straight ahead behind two 32 m walls. The first starts 30 m ahead and leaves an 8 m passage on the right. The second leaves an 8 m passage on the left.
 
 These are synthetic scenes with illustrative dimensions. The lane edges define
 the observed drivable corridor, so leaving that corridor is blocked. Successful
 paths are checked for goal reach, bicycle-model consistency, steering limits,
 and clearance of the full vehicle plus safety margin against occupied/unknown
 cells and map edges. Intermediate arc poses are checked at intervals of at most
-5 cm; this is a regression check, not a continuous collision proof. All five
+5 cm; this is a regression check, not a continuous collision proof. All six
 cases appear in the visualizer and as separate CTest tests. To run only them:
 
 ```powershell
 ctest --test-dir build/prove-planner -C Debug --output-on-failure -R "static_|lane_"
 ```
+
+### 20 m visibility
+
+The alternate visualizer and `visibility_20m_scenarios` test run every visualizer
+scene with a 20 m radius around the current rear axle. Cells that extend outside
+the radius are unknown. For driving scenes, the car follows the first 1.5 m of a
+10 m local plan before replanning. The viewer shows the observed grid and current
+local path at each update. The range model assumes visibility within the radius
+and skips occlusion.
+
+```powershell
+ctest --test-dir build/prove-planner -C Release --output-on-failure -R "^visibility_20m_scenarios$"
+.\build\prove-planner\Release\planner_visualizer.exe --visibility-20m .\build\prove-planner\planner_visualizer_20m.html
+```
+
+The `limited_perception_walls` test runs the two-wall scene by itself. The local
+planner returns an empty path on the approach to the first wall. The tests check
+that local paths stay in observed free space and that the simulated car stops
+before the wall.
 
 ## Data contract
 

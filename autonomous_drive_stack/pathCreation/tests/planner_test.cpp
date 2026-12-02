@@ -1,4 +1,4 @@
-#include "scenarios.hpp"
+#include "limited_visibility.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -178,6 +178,25 @@ void staticScenario(std::size_t index) {
         }
         check(passed_above && passed_below, scene.name + ": must weave between both parked cars");
     }
+    if (index == 5) {
+        const auto& first_wall = scene.boxes.at(0);
+        const auto& second_wall = scene.boxes.at(1);
+        for (const auto& wall : scene.boxes) {
+            check(std::abs(wall.center.y - scene.start.y) + 10 < wall.width / 2,
+                  scene.name + ": each wall must extend over 10 m on both sides of the starting centerline");
+        }
+        // Relative to the route toward +x, right is toward decreasing y.
+        const double right_end = first_wall.center.y - first_wall.width / 2;
+        const double left_end = second_wall.center.y + second_wall.width / 2;
+        const auto passed_right = std::find_if(result.path.begin(), result.path.end(), [&](const PathPoint& p) {
+            return std::abs(p.pose.x - first_wall.center.x) <= first_wall.length / 2 && p.pose.y < right_end;
+        });
+        check(passed_right != result.path.end(), scene.name + ": path must cross the first wall on the right");
+        const bool passed_left = std::any_of(passed_right + 1, result.path.end(), [&](const PathPoint& p) {
+            return std::abs(p.pose.x - second_wall.center.x) <= second_wall.length / 2 && p.pose.y > left_end;
+        });
+        check(passed_left, scene.name + ": path must then cross the second wall on the left");
+    }
     if (!scene.left.empty()) {
         bool followed_bend = false;
         // Either side of the drum is valid. The lower route can stay below
@@ -189,9 +208,75 @@ void staticScenario(std::size_t index) {
     }
     std::cout << scene.name << " passed (" << result.expanded << " expansions)\n";
 }
+void limitedVisibilityScenarios(bool walls_only) {
+    for (const auto& scene : scenarios::visualizerScenes()) {
+        if (walls_only && scene.name != "Static / staggered wide walls") continue;
+        const auto frames = scenarios::limitedVisibilityRun(scene);
+        check(!frames.empty(), scene.name + ": expected an observation");
+        for (const auto& frame : frames) {
+            const auto& grid = frame.observed;
+            for (std::size_t row = 0; row < grid.height; ++row) {
+                for (std::size_t col = 0; col < grid.width; ++col) {
+                    const double x = grid.origin_x + col * grid.resolution;
+                    const double y = grid.origin_y + row * grid.resolution;
+                    const auto index = row * grid.width + col;
+                    const bool in_range =
+                        std::hypot(x - frame.current.x, y - frame.current.y) <= scenarios::visibility_radius &&
+                        std::hypot(x + grid.resolution - frame.current.x, y - frame.current.y) <= scenarios::visibility_radius &&
+                        std::hypot(x - frame.current.x, y + grid.resolution - frame.current.y) <= scenarios::visibility_radius &&
+                        std::hypot(x + grid.resolution - frame.current.x, y + grid.resolution - frame.current.y) <= scenarios::visibility_radius;
+                    check(grid.cells[index] == (in_range ? scene.grid.cells[index] : -1),
+                          scene.name + ": incorrect observed cell");
+                }
+            }
+            if (!scene.planning) continue;
+            const auto& result = frame.result;
+            if (result.status == DestinationStatus::no_path) {
+                expectFailure(result.path, scene.name);
+                continue;
+            }
+            check(result.path.success && !result.path.path.empty(), scene.name + ": expected a path");
+            check(result.path.path.back().arc_length <=
+                  scenarios::planning_horizon + scene.config.primitive_length + 1e-9,
+                  scene.name + ": path exceeds local horizon");
+            for (const auto& point : result.path.path) {
+                check(clearFootprint(grid, point.pose, scene.config),
+                      scene.name + ": path leaves observed free space");
+            }
+        }
+        const auto& final = frames.back();
+        if (!scene.planning) continue;
+        const auto expected = scene.expected_local_arrival ? DestinationStatus::destination_reached :
+                                                             DestinationStatus::no_path;
+        check(final.result.status == expected,
+              scene.name + ": unexpected final status after " + std::to_string(frames.size()) +
+              " updates. " + final.result.path.reason);
+        if (expected == DestinationStatus::destination_reached) {
+            validPath(final.result.path, final.current, scene.goal, scene.config);
+            check(final.result.path.path.size() == 1, scene.name + ": arrival must return the current pose");
+        }
+        if (scene.name == "Static / staggered wide walls") {
+            const auto& wall = scene.boxes.front();
+            const double distance_to_wall = wall.center.x - wall.length / 2 - final.current.x;
+            check(distance_to_wall > 0 && distance_to_wall < scenarios::planning_horizon,
+                  scene.name + ": expected a stop on the approach to the first wall");
+        }
+        std::cout << scene.name << " (" << frames.size() << " updates): "
+                  << (final.result.status == DestinationStatus::destination_reached
+                      ? "arrived" : final.result.path.reason) << '\n';
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--visibility-20m") {
+        limitedVisibilityScenarios(false);
+        return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--limited-perception-walls") {
+        limitedVisibilityScenarios(true);
+        return 0;
+    }
     if (argc == 3 && std::string(argv[1]) == "--static") {
         char* end = nullptr;
         const long index = std::strtol(argv[2], &end, 10);
@@ -199,7 +284,7 @@ int main(int argc, char** argv) {
         staticScenario(static_cast<std::size_t>(index));
         return 0;
     }
-    check(argc == 1, "usage: planner_test [--static index]");
+    check(argc == 1, "usage: planner_test [--static index | --limited-perception-walls | --visibility-20m]");
     const auto start = scenarios::start;
     const auto goal = scenarios::goal;
     Config config;

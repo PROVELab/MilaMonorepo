@@ -111,6 +111,16 @@ inline std::vector<StaticScenario> staticScenarios() {
     s.config.max_expansions = 30000;
     s.expected_success = false;
     cases.push_back(s);
+
+    s = StaticScenario{};
+    s.name = "Static / staggered wide walls";
+    s.description = "The car starts angled left of the line to the goal. The first wall leaves an 8 m opening on the right. The second wall leaves an 8 m opening on the left.";
+    s.geometry = {125, 50, 0.8, 0, -20};
+    s.boundary = {{0,-20}, {100,-20}, {100,20}, {0,20}, {0,-20}};
+    s.start = {5,0,std::acos(-1.0) / 6}; s.goal = {94,0,0};
+    s.boxes = {{{35.5,4}, 1, 32, 0}, {{67.5,-4}, 1, 32, 0}};
+    s.config.max_expansions = 1000000;
+    cases.push_back(s);
     return cases;
 }
 

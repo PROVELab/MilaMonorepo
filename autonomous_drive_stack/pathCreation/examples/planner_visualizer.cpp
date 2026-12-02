@@ -1,5 +1,5 @@
 // Standard library only. Runs the real planner and writes an offline HTML viewer.
-#include "scenarios.hpp"
+#include "limited_visibility.hpp"
 
 #include <fstream>
 #include <iomanip>
@@ -13,130 +13,6 @@ using namespace prove::planning;
 namespace fixtures = prove::planning::scenarios;
 
 namespace {
-struct Scene {
-    std::string name, description;
-    OccupancyGrid grid;
-    Pose start = fixtures::start, goal = fixtures::goal;
-    Config config;
-    bool planning = true;
-    Polygon boundary;
-    std::vector<CircleObstacle> circles;
-    std::vector<Polygon> polygons;
-    std::vector<BoxObstacle> boxes;
-};
-
-OccupancyGrid checked(GridBuildResult map) {
-    if (!map.success) throw std::runtime_error(map.reason);
-    return std::move(map.grid);
-}
-
-std::vector<Scene> scenes() {
-    std::vector<Scene> result;
-    Scene s;
-    s.name = "Planner / open route";
-    s.description = "Open grid from planner_test.cpp. The rear axle should travel straight toward the goal.";
-    s.grid = fixtures::openGrid();
-    result.push_back(s);
-    s.name = "Planner / obstacle detour";
-    s.description = "The test's 1 m square obstacle requires clearance for the whole vehicle, including its safety margin.";
-    fixtures::addDetourObstacle(s.grid);
-    result.push_back(s);
-    s.name = "Planner / detour without smoothing";
-    s.description = "Same obstacle and search, with smooth_path disabled. Compare steering and the route with the previous scene.";
-    s.config.smooth_path = false;
-    result.push_back(s);
-    s.config.smooth_path = true;
-    s.name = "Planner / unknown wall";
-    s.description = "Unknown cells block the entire map height. The previous detour must be discarded on failure.";
-    fixtures::addUnknownWall(s.grid);
-    result.push_back(s);
-    s.grid = fixtures::openGrid();
-    fixtures::addFrontObstacle(s.grid);
-    s.name = "Planner / obstacle under front";
-    s.description = "The rear axle is free, but the vehicle's front overlaps an obstacle at the start.";
-    result.push_back(s);
-    s.grid = fixtures::openGrid();
-    s.start = {s.grid.origin_x + 0.1, 0, 0};
-    s.name = "Planner / body outside map";
-    s.description = "The axle is inside the grid, but the rear of the vehicle extends beyond the known map.";
-    result.push_back(s);
-    s.start = fixtures::start;
-    s.name = "Planner / restored open map";
-    s.description = "Fresh open observation: the route can be used again.";
-    result.push_back(s);
-    s.config.require_goal_yaw = true;
-    s.name = "Planner / goal heading";
-    s.description = "Open map with goal heading required, as in the heading-constrained test.";
-    result.push_back(s);
-
-    s = Scene{};
-    s.start = fixtures::road_start;
-    s.goal = fixtures::road_goal;
-    s.boundary = fixtures::road;
-    s.grid = checked(buildOccupancyGrid(fixtures::road_geometry, s.boundary));
-    s.name = "Grid builder / open road";
-    s.description = "Geometry-to-grid-to-planner handoff from grid_builder_test.cpp. Cells touching the road boundary are blocked.";
-    result.push_back(s);
-    s.circles = fixtures::road_circles;
-    s.grid = checked(buildOccupancyGrid(fixtures::road_geometry, s.boundary, s.circles));
-    s.name = "Grid builder / circle detour";
-    s.description = "Exact test circle: center (15, 10), radius 0.75 m. Orange outlines are input geometry; dark cells show rasterization.";
-    result.push_back(s);
-    s.circles.clear();
-    s.polygons = {fixtures::wall};
-    s.config.max_expansions = 15000;
-    s.grid = checked(buildOccupancyGrid(fixtures::road_geometry, s.boundary, {}, s.polygons));
-    s.name = "Grid builder / blocking wall";
-    s.description = "The test wall spans the road. An unsuccessful result contains no playable path.";
-    result.push_back(s);
-
-    s = Scene{};
-    s.planning = false;
-    s.boundary = fixtures::area;
-    s.circles = fixtures::circles;
-    s.polygons = {fixtures::obstacle};
-    s.grid = checked(buildOccupancyGrid(fixtures::geometry, s.boundary, s.circles, s.polygons));
-    s.name = "Rasterization / circle and polygon";
-    s.description = "Grid-only test: cells touched by the circle or tiny polygon are occupied, even if the cell center is outside the shape.";
-    result.push_back(s);
-    s.circles.clear();
-    s.polygons.clear();
-    s.boxes = {fixtures::box};
-    s.grid = checked(buildOccupancyGrid(fixtures::geometry, s.boundary, {}, {}, s.boxes));
-    s.name = "Rasterization / rotated box";
-    s.description = "Grid-only test: the 2 m by 0.3 m box is rotated 90 degrees. Compare physical shape with occupied cells.";
-    result.push_back(s);
-    s.boxes.clear();
-    const auto corridor = closeCorridor(fixtures::left, fixtures::right);
-    if (!corridor.success) throw std::runtime_error(corridor.reason);
-    s.boundary = corridor.polygon;
-    s.grid = checked(buildOccupancyGrid(fixtures::geometry, s.boundary));
-    s.name = "Rasterization / lane corridor";
-    s.description = "Grid-only test: ordered left and right boundaries are joined by straight end caps. Outside is unknown.";
-    result.push_back(s);
-    for (const auto& fixture : fixtures::staticScenarios()) {
-        s = Scene{};
-        s.name = fixture.name;
-        s.description = fixture.description;
-        s.start = fixture.start;
-        s.goal = fixture.goal;
-        s.config = fixture.config;
-        s.boundary = fixture.boundary;
-        if (!fixture.left.empty()) {
-            const auto lane = closeCorridor(fixture.left, fixture.right);
-            if (!lane.success) throw std::runtime_error(lane.reason);
-            s.boundary = lane.polygon;
-        }
-        s.circles = fixture.circles;
-        s.polygons = fixture.polygons;
-        s.boxes = fixture.boxes;
-        s.grid = checked(buildOccupancyGrid(fixture.geometry, s.boundary,
-                                           s.circles, s.polygons, s.boxes));
-        result.push_back(std::move(s));
-    }
-    return result;
-}
-
 void quoted(std::ostream& out, const std::string& value) {
     out << '"';
     for (unsigned char c : value) {
@@ -159,7 +35,26 @@ void polygon(std::ostream& out, const Polygon& points) {
     }
     out << ']';
 }
-void writeScene(std::ostream& out, const Scene& s, const Result& r) {
+void writeCells(std::ostream& out, const OccupancyGrid& grid) {
+    out << '[';
+    for (std::size_t i = 0; i < grid.cells.size(); ++i) {
+        if (i) out << ',';
+        out << static_cast<int>(grid.cells[i]);
+    }
+    out << ']';
+}
+void writePath(std::ostream& out, const Result& result) {
+    out << '[';
+    for (std::size_t i = 0; i < result.path.size(); ++i) {
+        if (i) out << ',';
+        const auto& p = result.path[i];
+        out << '[' << p.pose.x << ',' << p.pose.y << ',' << p.pose.yaw << ',' << p.steering << ',' << p.curvature << ']';
+    }
+    out << ']';
+}
+void writeScene(std::ostream& out, const fixtures::Scene& s, const Result& r,
+                const std::vector<fixtures::VisibilityFrame>& frames) {
+    const auto& grid = frames.empty() ? s.grid : frames.front().observed;
     out << "{\"name\":"; quoted(out, s.name);
     out << ",\"description\":"; quoted(out, s.description);
     out << ",\"planning\":" << (s.planning ? "true" : "false")
@@ -169,12 +64,9 @@ void writeScene(std::ostream& out, const Scene& s, const Result& r) {
         << ",\"smoothed\":" << (r.smoothing_applied ? "true" : "false")
         << ",\"grid\":{\"width\":" << s.grid.width << ",\"height\":" << s.grid.height
         << ",\"resolution\":" << s.grid.resolution << ",\"x\":" << s.grid.origin_x
-        << ",\"y\":" << s.grid.origin_y << ",\"cells\":[";
-    for (std::size_t i = 0; i < s.grid.cells.size(); ++i) {
-        if (i) out << ',';
-        out << static_cast<int>(s.grid.cells[i]);
-    }
-    out << "]},\"start\":"; pose(out, s.start);
+        << ",\"y\":" << s.grid.origin_y << ",\"cells\":";
+    writeCells(out, grid);
+    out << "},\"start\":"; pose(out, s.start);
     out << ",\"goal\":"; pose(out, s.goal);
     const auto& c = s.config;
     out << ",\"config\":{\"front\":" << c.front_extent << ",\"rear\":" << c.rear_extent
@@ -199,11 +91,20 @@ void writeScene(std::ostream& out, const Scene& s, const Result& r) {
         const auto& b = s.boxes[i];
         out << '[' << b.center.x << ',' << b.center.y << ',' << b.length << ',' << b.width << ',' << b.yaw << ']';
     }
-    out << "],\"path\":[";
-    for (std::size_t i = 0; i < r.path.size(); ++i) {
+    out << "],\"path\":";
+    writePath(out, r);
+    out << ",\"frames\":[";
+    for (std::size_t i = 0; i < frames.size(); ++i) {
         if (i) out << ',';
-        const auto& p = r.path[i];
-        out << '[' << p.pose.x << ',' << p.pose.y << ',' << p.pose.yaw << ',' << p.steering << ',' << p.curvature << ']';
+        const auto& frame = frames[i];
+        out << "{\"current\":"; pose(out, frame.current);
+        out << ",\"cells\":"; writeCells(out, frame.observed);
+        out << ",\"path\":"; writePath(out, frame.result.path);
+        out << ",\"status\":";
+        if (frame.result.status == DestinationStatus::destination_reached) quoted(out, "Destination reached");
+        else if (frame.result.status == DestinationStatus::path_ready) quoted(out, "Local path ready");
+        else quoted(out, "Stopped: " + frame.result.path.reason);
+        out << ",\"ready\":" << (frame.result.path.success ? "true" : "false") << '}';
     }
     out << "]}";
 }
@@ -212,6 +113,11 @@ const char* viewer = R"HTML(
 ];
 const $=id=>document.getElementById(id), canvas=$('map'), ctx=canvas.getContext('2d');
 let current=0, sample=0, playing=false, lastTick=0;
+const sampleCount=s=>s.frames.length||s.path.length;
+if(scenes[0].frames.length){
+  document.title=$('title').textContent='Planner test visualizer · 20 m visibility';
+  $('note').textContent='Playback steps through map updates. Blue shows the car’s route so far, green shows its current local plan, and the dashed circle marks the visibility radius.';
+}
 for (const [i,s] of scenes.entries()) { const o=document.createElement('option'); o.value=i; o.textContent=s.name; $('scene').append(o); }
 function stop(){playing=false;$('play').textContent='Play';}
 function select(index){
@@ -220,19 +126,20 @@ function select(index){
   $('status').textContent=s.planning?(s.success?'Path found':'No path: '+s.reason):'Grid build only';
   $('status').style.color=!s.planning?'#334155':s.success?'#047857':'#b91c1c';
   $('stats').textContent=s.planning?`${s.path.length} samples | ${s.expanded} expanded states | search cost ${s.cost.toFixed(2)} | smoothing ${s.smoothed?'applied':'not applied'}`:'Input geometry and resulting occupancy cells; no planning requested.';
-  $('scrub').max=Math.max(0,s.path.length-1);$('scrub').value=0;
-  $('play').disabled=$('scrub').disabled=s.path.length<2;
+  $('scrub').max=Math.max(0,sampleCount(s)-1);$('scrub').value=0;
+  $('play').disabled=$('scrub').disabled=sampleCount(s)<2;
   draw();
 }
 function draw(){
   const s=scenes[current],g=s.grid,c=s.config,box=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  const frame=s.frames[sample],cells=frame?.cells||g.cells,path=frame?.path||s.path;
   canvas.width=Math.round(box.width*dpr);canvas.height=Math.round(box.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
   const w=box.width,h=box.height,pad=45,scale=Math.min((w-2*pad)/(g.width*g.resolution),(h-2*pad)/(g.height*g.resolution));
   const ox=(w-g.width*g.resolution*scale)/2,oy=(h+g.height*g.resolution*scale)/2;
   const X=x=>ox+(x-g.x)*scale,Y=y=>oy-(y-g.y)*scale;
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#f8fafc';ctx.fillRect(0,0,w,h);
   for(let row=0;row<g.height;row++)for(let col=0;col<g.width;col++){
-    const v=g.cells[row*g.width+col];ctx.fillStyle=v<0?'#b8c4d4':v>=c.threshold?'#334155':'#ffffff';
+    const v=cells[row*g.width+col];ctx.fillStyle=v<0?'#b8c4d4':v>=c.threshold?'#334155':'#ffffff';
     ctx.fillRect(X(g.x+col*g.resolution),Y(g.y+(row+1)*g.resolution),g.resolution*scale+.3,g.resolution*scale+.3);
   }
   ctx.lineWidth=.5;ctx.strokeStyle='#dbe2ea';
@@ -243,9 +150,19 @@ function draw(){
   function line(points,color,width=2,closed=false){if(!points.length)return;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));if(closed)ctx.closePath();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
   function rectangle(x,y,front,rear,half,yaw){const co=Math.cos(yaw),si=Math.sin(yaw);return [[front,half],[front,-half],[-rear,-half],[-rear,half]].map(([a,b])=>[x+a*co-b*si,y+a*si+b*co]);}
   if($('geometry').checked){
+    ctx.save();
+    if(frame){
+      ctx.beginPath();ctx.arc(X(frame.current[0]),Y(frame.current[1]),visibilityRadius*scale,0,2*Math.PI);ctx.clip();
+    }
     line(s.boundary,'#d97706');s.polygons.forEach(p=>line(p,'#d97706'));
     for(const [x,y,r] of s.circles){ctx.beginPath();ctx.arc(X(x),Y(y),r*scale,0,2*Math.PI);ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.stroke();}
     for(const [x,y,l,b,yaw] of s.boxes)line(rectangle(x,y,l/2,l/2,b/2,yaw),'#d97706',2,true);
+    ctx.restore();
+  }
+  if(frame){
+    ctx.save();ctx.setLineDash([5,4]);ctx.beginPath();
+    ctx.arc(X(frame.current[0]),Y(frame.current[1]),visibilityRadius*scale,0,2*Math.PI);
+    ctx.strokeStyle='#0369a1';ctx.lineWidth=1;ctx.stroke();ctx.restore();
   }
   function body(p,alpha=1){
     ctx.save();ctx.globalAlpha=alpha;
@@ -258,34 +175,45 @@ function draw(){
   }
   if(s.planning){
     ctx.beginPath();ctx.arc(X(s.goal[0]),Y(s.goal[1]),c.tolerance*scale,0,2*Math.PI);ctx.fillStyle='#10b98118';ctx.fill();ctx.strokeStyle='#059669';ctx.lineWidth=1;ctx.stroke();
-    line(s.path,'#059669',3);
-    if($('footprints').checked)for(let i=0;i<s.path.length;i+=Math.max(1,Math.ceil(s.path.length/18)))body(s.path[i],.2);
+    if(frame)line(s.frames.slice(0,sample+1).map(f=>f.current),'#0369a1',2);
+    line(path,'#059669',3);
+    if($('footprints').checked)for(let i=0;i<path.length;i+=Math.max(1,Math.ceil(path.length/18)))body(path[i],.2);
     for(const [p,label,color] of [[s.start,'Start','#0369a1'],[s.goal,'Goal','#047857']]){
       ctx.beginPath();ctx.arc(X(p[0]),Y(p[1]),4,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();ctx.font='bold 12px system-ui';ctx.fillText(label,X(p[0])+7,Y(p[1])-8);
       line([[p[0],p[1]],[p[0]+Math.cos(p[2]),p[1]+Math.sin(p[2])]],color);
     }
-    const p=s.path[sample]||s.start;body(p);
-    $('sample').textContent=s.path.length?`Sample ${sample+1} / ${s.path.length} | rear axle (${p[0].toFixed(2)}, ${p[1].toFixed(2)}) m | yaw ${(p[2]*180/Math.PI).toFixed(1)} deg | steering ${(p[3]*180/Math.PI).toFixed(1)} deg | curvature ${p[4].toFixed(3)} /m`:'No path samples. Showing the starting footprint.';
-  }else $('sample').textContent='Grid resolution: '+g.resolution+' m per cell';
+    const p=frame?.current||s.path[sample]||s.start;body(p);
+    if(frame){
+      $('status').textContent=frame.status;
+      $('status').style.color=frame.ready?'#047857':'#b91c1c';
+      $('stats').textContent=`${visibilityRadius} m visibility radius | ${localHorizon} m planning horizon | ${path.length} local path samples`;
+      $('sample').textContent=`Update ${sample+1} / ${s.frames.length} | rear axle (${p[0].toFixed(2)}, ${p[1].toFixed(2)}) m | yaw ${(p[2]*180/Math.PI).toFixed(1)} deg`;
+    }else{
+      $('sample').textContent=s.path.length?`Sample ${sample+1} / ${s.path.length} | rear axle (${p[0].toFixed(2)}, ${p[1].toFixed(2)}) m | yaw ${(p[2]*180/Math.PI).toFixed(1)} deg | steering ${(p[3]*180/Math.PI).toFixed(1)} deg | curvature ${p[4].toFixed(3)} /m`:'No path samples. Showing the starting footprint.';
+    }
+  }else $('sample').textContent=`Grid resolution ${g.resolution} m per cell${frame?' | '+visibilityRadius+' m visibility radius':''}`;
   ctx.fillStyle='#475569';ctx.font='11px system-ui';ctx.textAlign='center';
   const step=Math.max(1,Math.ceil(g.width*g.resolution/10));
   for(let x=Math.ceil(g.x/step)*step;x<=g.x+g.width*g.resolution;x+=step)ctx.fillText(x+' m',X(x),oy+20);
   ctx.textAlign='right';for(let y=Math.ceil(g.y/step)*step;y<=g.y+g.height*g.resolution;y+=step)ctx.fillText(y+' m',ox-7,Y(y)+4);
 }
 $('scene').onchange=e=>select(Number(e.target.value));$('prev').onclick=()=>select(current-1);$('next').onclick=()=>select(current+1);
-$('play').onclick=()=>{if(playing)stop();else{if(sample>=scenes[current].path.length-1)sample=0;playing=true;lastTick=performance.now();$('play').textContent='Pause';}};
+$('play').onclick=()=>{if(playing)stop();else{if(sample>=sampleCount(scenes[current])-1)sample=0;playing=true;lastTick=performance.now();$('play').textContent='Pause';}};
 $('scrub').oninput=e=>{stop();sample=Number(e.target.value);draw();};
 for(const id of ['grid','geometry','margin','footprints'])$(id).onchange=draw;
 window.addEventListener('resize',draw);
-function tick(time){if(playing&&time-lastTick>=100){lastTick=time;sample++;if(sample>=scenes[current].path.length-1){sample=scenes[current].path.length-1;stop();}$('scrub').value=sample;draw();}requestAnimationFrame(tick);}
+function tick(time){if(playing&&time-lastTick>=100){lastTick=time;sample++;const end=sampleCount(scenes[current])-1;if(sample>=end){sample=end;stop();}$('scrub').value=sample;draw();}requestAnimationFrame(tick);}
 select(0);requestAnimationFrame(tick);
 </script></body></html>
 )HTML";
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 2) { std::cerr << "Usage: planner_visualizer [output.html]\n"; return 1; }
-    const std::string output = argc == 2 ? argv[1] : "planner_visualizer.html";
+    const bool limited = argc > 1 && std::string(argv[1]) == "--visibility-20m";
+    const int output_arg = limited ? 2 : 1;
+    if (argc > output_arg + 1) { std::cerr << "Usage: planner_visualizer [--visibility-20m] [output.html]\n"; return 1; }
+    const std::string output = argc > output_arg ? argv[output_arg] :
+        limited ? "planner_visualizer_20m.html" : "planner_visualizer.html";
     try {
         std::ofstream out(output);
         if (!out) throw std::runtime_error("Cannot open output: " + output);
@@ -295,7 +223,7 @@ int main(int argc, char** argv) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Planner test visualizer</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#172b40;font:14px system-ui,sans-serif}main{max-width:1200px;margin:24px auto;padding:0 16px}h1{font-size:25px;margin:0 0 6px}p{line-height:1.5;margin:8px 0}section{background:white;border:1px solid #dbe2ea;border-radius:10px;padding:16px;margin-top:14px}.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}button,select{font:inherit;padding:8px 12px;border:1px solid #b8c4d4;border-radius:5px;background:white;color:#172b40}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}select{flex:1;min-width:220px}#map{display:block;width:100%;height:clamp(310px,55vw,570px)}#scrub{flex:1;min-width:120px}#status{font-weight:700}#stats,#sample,.note{font-size:12px;color:#475569}.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}.swatch{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:5px}.options{margin:12px 0}label{cursor:pointer}.note{margin-bottom:0}
-</style></head><body><main><h1>Planner test visualizer</h1>
+</style></head><body><main><h1 id="title">Planner test visualizer</h1>
 <p>Real C++ planner results from the test scenes. Coordinates in meters; +y points up.</p>
 <section><div class="controls"><button id="prev" aria-label="Previous scene">Previous</button><select id="scene" aria-label="Test scene"></select><button id="next">Next</button></div>
 <p id="description"></p><p id="status" role="status"></p><p id="stats"></p></section>
@@ -303,17 +231,19 @@ int main(int argc, char** argv) {
 <canvas id="map" aria-label="Top-down occupancy map, planned path, and vehicle footprint"></canvas>
 <div class="legend"><span><i class="swatch" style="background:#334155"></i>Occupied</span><span><i class="swatch" style="background:#b8c4d4"></i>Unknown / blocked</span><span><i class="swatch" style="background:#d97706"></i>Input geometry</span><span><i class="swatch" style="background:#059669"></i>Rear-axle path / goal</span><span><i class="swatch" style="background:#0369a1"></i>Vehicle</span><span><i class="swatch" style="background:#7c3aed"></i>Safety margin</span></div></section>
 <section><div class="controls"><button id="play">Play</button><input id="scrub" type="range" min="0" max="0" value="0" aria-label="Path sample"></div><p id="sample"></p>
-<p class="note">Playback steps through returned path samples; it is not a speed simulation or a replay of search expansions. Grid-only scenes show rasterization. Invalid-input validation tests have no spatial scene.</p></section>
+<p id="note" class="note">Playback steps through returned path samples; it is not a speed simulation or a replay of search expansions. Grid-only scenes show rasterization. Invalid-input validation tests have no spatial scene.</p></section>
 </main><script>
-const scenes = [
 )HTML";
+        out << "const visibilityRadius = " << fixtures::visibility_radius
+            << ";\nconst localHorizon = " << fixtures::planning_horizon << ";\nconst scenes = [\n";
         bool first = true;
-        for (const auto& scene : scenes()) {
+        for (const auto& scene : fixtures::visualizerScenes()) {
             std::cout << "Planning " << scene.name << "..." << std::endl;
-            const Result result = scene.planning ? plan(scene.grid, scene.start, scene.goal, scene.config) : Result{};
+            const auto frames = limited ? fixtures::limitedVisibilityRun(scene) : std::vector<fixtures::VisibilityFrame>{};
+            const Result result = !limited && scene.planning ? plan(scene.grid, scene.start, scene.goal, scene.config) : Result{};
             if (!first) out << ',';
             first = false;
-            writeScene(out, scene, result);
+            writeScene(out, scene, result, frames);
         }
         out << viewer;
         out.close();
