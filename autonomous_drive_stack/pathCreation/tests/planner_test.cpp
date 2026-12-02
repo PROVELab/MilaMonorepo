@@ -285,6 +285,24 @@ int main(int argc, char** argv) {
         return 0;
     }
     check(argc == 1, "usage: planner_test [--static index | --limited-perception-walls | --visibility-20m]");
+    OccupancyGrid edge_grid{40, 40, 0.5, -10.0, -10.0, std::vector<std::int8_t>(40 * 40, 0)};
+    Config edge_config;
+    edge_config.front_extent = edge_config.rear_extent = edge_config.half_width = 1.0;
+    edge_config.safety_margin = 0.0;
+    // Both footprint maxima are just inside the grid, but subtracting the
+    // negative origin rounds their offsets to the full grid span.
+    const double near_edge = std::nextafter(9.0, 0.0);
+    const Pose inside_corner{near_edge, near_edge, 0.0};
+    check(plan(edge_grid, inside_corner, inside_corner, edge_config).success,
+          "footprint just inside the grid corner should be free");
+    edge_grid.cells.back() = 100;
+    expectFailure(plan(edge_grid, inside_corner, inside_corner, edge_config),
+                  "occupied last grid cell must still block the footprint");
+    edge_grid.cells.back() = 0;
+    const Pose touching_corner{9.0, 9.0, 0.0};
+    expectFailure(plan(edge_grid, touching_corner, touching_corner, edge_config),
+                  "footprint touching the outer grid edge must be blocked");
+
     const auto start = scenarios::start;
     const auto goal = scenarios::goal;
     Config config;

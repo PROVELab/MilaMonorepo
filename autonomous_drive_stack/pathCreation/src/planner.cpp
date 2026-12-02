@@ -40,11 +40,17 @@ bool footprintFree(const OccupancyGrid& grid, const Config& cfg, Pose p, double 
     const double endx = grid.origin_x + grid.width * grid.resolution;
     const double endy = grid.origin_y + grid.height * grid.resolution;
     if (!(minx > grid.origin_x && miny > grid.origin_y && maxx < endx && maxy < endy)) return false;
+    // An edge strictly inside the grid can still round up to its dimension
+    // when converted to cell coordinates.
+    const auto clampCell = [](double index, std::size_t count) {
+        if (index >= static_cast<double>(count)) return count - 1;
+        return static_cast<std::size_t>(std::max(0.0, index));
+    };
     // Include cells on both sides when the rectangle touches a grid line.
-    const auto x0 = static_cast<std::size_t>(std::max(0.0, std::floor((minx - grid.origin_x) / grid.resolution) - 1.0));
-    const auto y0 = static_cast<std::size_t>(std::max(0.0, std::floor((miny - grid.origin_y) / grid.resolution) - 1.0));
-    const auto x1 = static_cast<std::size_t>(std::floor((maxx - grid.origin_x) / grid.resolution));
-    const auto y1 = static_cast<std::size_t>(std::floor((maxy - grid.origin_y) / grid.resolution));
+    const auto x0 = clampCell(std::floor((minx - grid.origin_x) / grid.resolution) - 1.0, grid.width);
+    const auto y0 = clampCell(std::floor((miny - grid.origin_y) / grid.resolution) - 1.0, grid.height);
+    const auto x1 = clampCell(std::floor((maxx - grid.origin_x) / grid.resolution), grid.width);
+    const auto y1 = clampCell(std::floor((maxy - grid.origin_y) / grid.resolution), grid.height);
     const double h = grid.resolution * 0.5;
     for (std::size_t y = y0; y <= y1; ++y) {
         for (std::size_t x = x0; x <= x1; ++x) {
