@@ -169,6 +169,49 @@ class KinematicBicycle:
         return (inner, outer) if steer > 0 else (outer, inner)
 
 
+class SteeringActuator:
+    """First-order lag between commanded and actual steering angle.
+
+    Every real steering system has one. The command goes to a motor that has to
+    physically move the rack, so the wheels reach the commanded angle some tens
+    of milliseconds later:
+
+        delta_actual' = (delta_cmd - delta_actual) / tau
+
+    This matters far more than it looks, and it is the honest test of a
+    controller. Both PurePursuit and the MPC assume their command takes effect
+    *instantly* — neither prediction model contains this lag. Introducing it to
+    the PLANT but not to the controllers is deliberate model mismatch, which is
+    the only way to find out whether a result is real or an artifact of testing
+    a model against itself.
+
+    tau = 0 reproduces the old ideal behaviour exactly, so existing results are
+    unaffected.
+    """
+
+    def __init__(self, tau: float = 0.0, initial: float = 0.0,
+                 deadband: float = 0.0):
+        self.tau = float(tau)
+        self.angle = float(initial)
+        # Deadband: commands that differ from the current angle by less than
+        # this produce NO movement at all. Real steering racks have friction
+        # and gear backlash, so small corrections simply do not happen. It
+        # punishes controllers that rely on continuous fine adjustment.
+        self.deadband = float(deadband)
+
+    def step(self, cmd: float, dt: float) -> float:
+        if self.deadband > 0.0 and abs(cmd - self.angle) < self.deadband:
+            return self.angle
+        if self.tau <= 1e-9:
+            self.angle = cmd
+            return cmd
+        # Exact solution of the first-order ODE over dt, rather than an Euler
+        # step: stable for any dt/tau ratio, which Euler is not.
+        alpha = math.exp(-dt / self.tau)
+        self.angle = alpha * self.angle + (1.0 - alpha) * cmd
+        return self.angle
+
+
 def speed_controller(v: float, v_target: float, kp: float = 1.2) -> float:
     """Deliberately trivial longitudinal control. The assignment is about
     lateral control; keeping this simple makes it obvious that any tracking

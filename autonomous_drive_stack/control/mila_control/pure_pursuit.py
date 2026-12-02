@@ -70,7 +70,8 @@ class PurePursuitConfig:
 
 @dataclass
 class PurePursuitState:
-    last_index: int = 0
+    last_index: int = 0        # index of the GOAL point (ld ahead)
+    last_nearest: int = 0      # index of the NEAREST point (at the car)
     last_steer: float = 0.0
     finished: bool = False
 
@@ -119,7 +120,23 @@ class PurePursuit:
         cfg, st = self.cfg, self.state
         ld = self.lookahead_for_speed(v)
         goal, gi = self.path.lookahead_point(x, y, ld, start=st.last_index)
-        xte = self.path.cross_track_error(x, y, start=st.last_index)
+
+        # Cross-track error is measured from the NEAREST point, tracked
+        # separately from the goal index.
+        #
+        # This was a real bug, and it inflated every Pure Pursuit number in the
+        # report by 7x to 680x. The old code passed `st.last_index` — the index
+        # of the GOAL, which sits ld metres ahead of the car. nearest_index()
+        # searches forward only, so starting it ahead of the car makes it
+        # unable to find the point actually beside the car, and it returns the
+        # distance to something several metres up the path instead.
+        #
+        # It was caught by a contradiction in our own results: the analytic
+        # check said steering matched atan(L/R) to 4e-5 deg on a circle, while
+        # the error metric said 0.285 m. Both cannot be true — exact steering
+        # for radius R means the car IS on radius R. The error metric was wrong.
+        st.last_nearest = self.path.nearest_index(x, y, start=st.last_nearest)
+        xte = self.path.cross_track_error(x, y, start=st.last_nearest)
 
         # Path exhausted. Hold the last command and flag it rather than inventing
         # a goal — whoever owns the speed loop needs to know to stop.
