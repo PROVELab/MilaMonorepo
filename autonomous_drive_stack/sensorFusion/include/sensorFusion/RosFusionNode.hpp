@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sensorFusion/Projection.hpp"
+#include "sensorFusion/Association.hpp"
 
 #include <array>
 #include <string>
@@ -32,6 +32,7 @@ private:
 
     std::array<CameraCtx, 3> cameras_;
     double max_time_difference_;
+    AssociationOptions association_options_;
     std::string lidar_frame_;
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr point_cloud_;
     rclcpp::Publisher<vision_msgs::msg::Detection3DArray>::SharedPtr fusion_publisher_;

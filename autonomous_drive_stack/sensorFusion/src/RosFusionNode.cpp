@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -27,6 +28,13 @@ RosFusionNode::RosFusionNode(const rclcpp::NodeOptions& options)
     if (!std::isfinite(max_time_difference_) || max_time_difference_ < 0) {
         throw std::invalid_argument("max_time_difference must be finite and nonnegative");
     }
+    association_options_.depth_tolerance = declare_parameter<double>("dimension_depth_tolerance", 0.5);
+    const auto min_points = declare_parameter<int64_t>("min_dimension_points", 3);
+    if (!std::isfinite(association_options_.depth_tolerance) ||
+        association_options_.depth_tolerance < 0 || min_points < 3) {
+        throw std::invalid_argument("dimension_depth_tolerance must be finite and nonnegative; min_dimension_points must be >= 3");
+    }
+    association_options_.min_dimension_points = static_cast<std::size_t>(min_points);
     fusion_publisher_ = create_publisher<vision_msgs::msg::Detection3DArray>(output_topic, 10);
 
     const std::array<std::string, 3> names{"front", "left", "right"};
@@ -127,16 +135,21 @@ void RosFusionNode::onPointCloud(const sensor_msgs::msg::PointCloud2& cloud) {
             box.xmax = detection.bbox.center.position.x + detection.bbox.size_x / 2;
             box.ymin = detection.bbox.center.position.y - detection.bbox.size_y / 2;
             box.ymax = detection.bbox.center.position.y + detection.bbox.size_y / 2;
-            const auto position = associateDetection(box, projected);
-            if (!position) continue;
+            const auto association = associateDetection(box, projected, association_options_);
+            if (!association) continue;
 
             vision_msgs::msg::Detection3D fused;
             fused.header = cloud.header;
-            fused.bbox.center.position.x = position->x;
-            fused.bbox.center.position.y = position->y;
-            fused.bbox.center.position.z = position->z;
+            fused.bbox.center.position.x = association->position.x;
+            fused.bbox.center.position.y = association->position.y;
+            fused.bbox.center.position.z = association->position.z;
             fused.bbox.center.orientation.w = 1.0;
-            // Extent is unknown; leave bbox.size zero rather than inventing dimensions.
+            if (association->bounds) {
+                fused.bbox.size.x = association->bounds->size.x;
+                fused.bbox.size.y = association->bounds->size.y;
+                fused.bbox.size.z = association->bounds->size.z;
+            }
+            // Insufficient points: retain the seed position and zero (unknown) size.
             fused.results = detection.results;
             for (auto& result : fused.results) {
                 result.pose.pose = fused.bbox.center;
