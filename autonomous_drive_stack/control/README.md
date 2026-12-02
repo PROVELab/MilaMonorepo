@@ -39,18 +39,23 @@ closed-form answers, and tuned against Mila's real dimensions.
 | Steering on a circle vs `δ = atan(L/R)` | matches to **<10⁻³ °** across R = 10…40 m |
 | Straight line, started on the path | **0.0000 m** |
 | Straight line, started 3 m off | settles to **0.0007 m**, 3 reversals |
-| Slalom (4 m amplitude, 40 m wavelength) at 6 m/s | **0.282 m** RMS, 0.473 m max |
-| Figure-eight R = 30 m through its own crossing | **0.740 m** max, no branch jump |
+| Slalom (4 m amplitude, 40 m wavelength) at 6 m/s | **0.039 m** RMS, 0.049 m max |
+| Figure-eight R = 30 m through its own crossing | **0.072 m** max, no branch jump |
 | Full check suite | ~15 s on a laptop, no GPU |
 
 And MPC, which is the reason for the project's next stage:
 
-| | Pure Pursuit | MPC |
+| slalom 4/40, RMS | Pure Pursuit | MPC |
 |---|---|---|
-| circle R = 15, steady bias | +0.285 m | **+0.013 m** (22× better) |
-| slalom 4/40, RMS | 0.282 m | **0.023 m** |
-| figure-eight R = 30, RMS | 0.305 m | **0.021 m** |
-| solve time | — | 10–17 ms mean, 50 ms budget at 20 Hz |
+| ideal | 0.039 m | **0.011 m** |
+| steering lag 0.1 s | 0.018 m | **0.013 m** |
+| pose latency 0.1 s | 0.0151 m | 0.0150 m (a tie) |
+| pose noise 0.05 m | 0.036 m | **0.013 m** |
+| pose at 10 Hz | 0.030 m | **0.009 m** |
+| solve time | — | 10 ms mean, 50 ms budget at 20 Hz |
+
+On a **constant-radius** circle Pure Pursuit is near-exact (0.0004 m) and MPC is
+slightly worse (0.007 m). See §12 — that is expected, not a defect.
 
 Not yet executed inside Isaac Sim — section 11 explains why the first attempt
 crashed and what changed.
@@ -184,9 +189,11 @@ Four details decide whether it works or merely runs:
 
 - **Left — straight, started 3 m off.** One overshoot, flat by ~4 s, settles to
   0.0007 m. A second or third overshoot would mean the lookahead is too short.
-- **Middle — constant-radius circle.** Error settles at a steady **+0.285 m** and stays
-  there. Not noise and not a tuning failure: that is Pure Pursuit's known steady-state
-  error on constant curvature, aiming slightly inside the arc.
+- **Middle — constant-radius circle.** Error settles to **0.0004 m** — essentially
+  exact. A circle is an *equilibrium* of Pure Pursuit: if the car sits on the circle
+  heading tangentially, the arc through the rear axle and the lookahead point IS that
+  circle. This is the same fact the analytic check verifies from the other direction,
+  and the two must agree (§10).
 - **Right — slalom.** Error peaks at the crests, crosses zero on the straights. That's
   corner-cutting.
 
@@ -220,7 +227,7 @@ by 74%, which is the point of testing against a formula instead of a golden numb
 | 1b | started 3 m off | converges, no ringing | 0.0007 m, 3 reversals |
 | 2 | circle R = 10/15/25/40 | `δ = atan(L/R)` | 0.000° |
 | 3 | lookahead sweep | *(behavioural)* | §7 |
-| 4 | figure-eight R = 30 | no branch jump | 0.740 m max |
+| 4 | figure-eight R = 30 | no branch jump | 0.072 m max |
 | 5 | Ackermann split | inner > outer | holds at 5°, 15°, 25° |
 
 ```bash
@@ -255,8 +262,8 @@ of margin to 12 m/s while still giving 0.28 m RMS on the slalom.
 
 ![Lookahead sweep on the slalom](docs/figures/04_lookahead_sweep.png)
 
-The cost side: going from `ld = 2 m` to `ld = 15 m` takes tracking error from 0.118 m
-to 5.909 m while steering effort falls. You buy accuracy with actuator work.
+The cost side: going from `ld = 2 m` to `ld = 15 m` takes tracking error from 0.012 m
+to 1.730 m while steering effort falls. You buy accuracy with actuator work.
 
 > **A note on measuring "smoothness."** The first version of the right-hand panel
 > plotted *steering reversals*. It looked like a clean trade-off until I read the axis:
@@ -366,7 +373,8 @@ That second one matters, and it's worth being blunt about: the headline **0.406 
 in the previous version of this report was measured on a path the real Mila physically
 cannot drive. The controller did what it did, but the number didn't transfer. The
 slalom is now 4 m amplitude over a **40 m** wavelength (needs 10.13 m, comfortably
-drivable), and the honest figure is **0.282 m RMS**.
+drivable), and the figure at the time was 0.282 m RMS — itself later corrected to
+**0.039 m** by the measurement fix in the next subsection.
 
 **The lookahead had to be re-tuned.** `ld = 0.35·v` clamped to [1.5, 10] was fitted to
 the 1.6 m placeholder car and is unstable on the real one at speed. The re-measured law
@@ -376,6 +384,51 @@ is `ld = 0.45·v` clamped to **[3, 15] m** (§7).
 10⁻³ degrees after a 74% change in wheelbase. That's the argument for testing against a
 formula rather than a stored golden number — the test was still valid when the vehicle
 underneath it turned out to be a different size.
+
+### The measurement bug that broke the MPC comparison
+
+**Pure Pursuit's reported cross-track error was inflated by 7× to 680×, and it
+invalidated the first MPC comparison entirely.**
+
+`PurePursuit.step()` computed its error with `cross_track_error(x, y,
+start=st.last_index)` — and `last_index` holds the index of the **goal** point,
+`ld` metres *ahead* of the car. `nearest_index()` searches forward only, so
+starting it ahead of the car makes it structurally unable to find the point
+beside the car. It returned the distance to something several metres up the path.
+
+MPC computed its error from the **nearest** index, correctly. So the published
+"MPC is 22× better" compared Pure Pursuit's broken metric against MPC's good one.
+
+| | reported | actual |
+|---|---|---|
+| circle R = 15 | 0.285 m | **0.0004 m** (684×) |
+| slalom 4/40 | 0.282 m | **0.039 m** (7.3×) |
+| figure-eight R = 30 | 0.305 m | **0.034 m** (9.1×) |
+
+**It was catchable from a contradiction inside this report.** Two statements sat
+a few sections apart: *"steering matches `atan(L/R)` to 4×10⁻⁵ degrees on a
+circle"* and *"cross-track error settles at 0.285 m"*. Both cannot be true — if
+the steering angle is exactly right for radius R then the car is driving radius
+R, so the error is zero. Two correct-looking results that contradict each other
+are worth more attention than one result that looks wrong.
+
+Three things changed as a result:
+
+- `sim.run()` now scores **every** run with one independent scorer that walks the
+  true trajectory, including the ideal case. The earlier version only did this
+  when noise was enabled and otherwise trusted the controller's self-report,
+  which is how two different metrics ended up in one table.
+- MPC was **re-tuned**. Its first weights (`r_steer` 0.5) penalised the absolute
+  steering angle hard enough to bias it toward under-steering, which is why it
+  lost to Pure Pursuit on a circle. At 0.01 the term does almost nothing, and
+  measured steering-rate RMS is unchanged — the smoothness it supposedly bought
+  was not real.
+- The claim itself got smaller and more honest: not 22×, but ~3.5× on varying
+  curvature and a consistent margin under model mismatch.
+
+What did **not** change: the stability map and the shipped lookahead tuning.
+`ld_min = 3.0` still clears the boundary at every speed. The bug scaled the error
+magnitudes but not the stable/unstable classification.
 
 ### Earlier bugs, kept for the record
 
@@ -484,16 +537,27 @@ Two things follow, and together they are the whole argument for the complexity:
 
 ![MPC vs Pure Pursuit cross-track error](docs/figures/07_mpc_vs_pure_pursuit.png)
 
-The left panel is the one that matters. On a constant-radius turn Pure Pursuit's error
-settles to a steady **+0.285 m** and stays there — structural, from aiming at a chord
-rather than the arc, and untunable. MPC sits at **+0.013 m**, a 22× reduction, because
-it leads the corner instead of reacting to it.
+**The margin is in the mismatch, not the ideal case.** On a slalom with a perfect
+plant MPC is ~3.5× better. More importantly it stays ahead when the plant stops
+matching the model — which is what happens the moment this meets PhysX:
 
-| | Pure Pursuit | MPC |
+| slalom 4/40, cross-track RMS | Pure Pursuit | MPC |
 |---|---|---|
-| circle R = 15, steady signed bias | +0.285 m | **+0.013 m** |
-| slalom 4/40, RMS | 0.282 m | **0.023 m** |
-| figure-eight R = 30, RMS | 0.305 m | **0.021 m** |
+| ideal | 0.039 m | **0.011 m** |
+| steering lag 0.1 s | 0.018 m | **0.013 m** |
+| pose latency 0.1 s | 0.0151 m | 0.0150 m — a tie, not a win |
+| pose noise 0.05 m | 0.036 m | **0.013 m** |
+| pose at 10 Hz | 0.030 m | **0.009 m** |
+
+**On constant curvature Pure Pursuit wins and MPC cannot help.** The right-hand panel
+is in *millimetres*: Pure Pursuit 0.4 mm, MPC 7.0 mm. A circle is an exact equilibrium
+of the pursuit geometry, so there is nothing left to improve, and MPC's small residual
+is the price of its regularisation terms. Worth stating plainly rather than hiding —
+if someone only ever drives constant-radius turns, MPC is not worth the complexity.
+
+**Known cost: MPC chases noise.** Under 0.05 m pose noise its steering-rate RMS rises
+to ~55 °/s against ~9 °/s clean. Still inside the 120 °/s limit, but roughly six times
+the actuator work. If the real localisation is noisy, raise `r_steer_rate`.
 
 ### The formulation
 

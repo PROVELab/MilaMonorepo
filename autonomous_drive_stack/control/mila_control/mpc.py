@@ -90,8 +90,19 @@ class MPCConfig:
     # everything else is expressed relative to it.
     q_cross: float = 1.0             # penalty on cross-track error (m)
     q_heading: float = 0.5           # penalty on heading error (rad)
-    r_steer: float = 0.5             # penalty on absolute steering
-    r_steer_rate: float = 12.0       # penalty on CHANGE in steering
+
+    # RE-TUNED from a sweep, not chosen by eye. The first values (r_steer 0.5,
+    # r_steer_rate 12) over-regularised: penalising the absolute steering angle
+    # biases the command toward zero, which on a constant-radius turn means
+    # systematically under-steering. That is why the first version of this
+    # controller was WORSE than Pure Pursuit on a circle.
+    #
+    # Dropping r_steer from 0.5 to 0.01 roughly halves tracking error, and
+    # below 0.05 it barely matters at all — the term is doing almost nothing
+    # useful, it was just doing harm. Measured steering-rate RMS is unchanged
+    # at ~8.6 deg/s, so the smoothness it was supposedly buying was not real.
+    r_steer: float = 0.01            # penalty on absolute steering
+    r_steer_rate: float = 6.0        # penalty on CHANGE in steering
 
     # Terminal weight. Without it the controller is happy to end the horizon
     # badly placed, because nothing past the horizon is in the cost — which

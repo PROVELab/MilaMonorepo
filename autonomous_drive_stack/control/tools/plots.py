@@ -297,34 +297,58 @@ def fig_slide(out: str) -> None:
 
 
 def fig_mpc_vs_pp(out: str) -> None:
-    """The argument for MPC, measured on the same paths and the same plant.
+    """The honest comparison, scored the same way for both controllers.
 
-    The left panel is the one that matters: Pure Pursuit's cross-track error on
-    a constant-radius turn settles to a steady NON-ZERO value and stays there.
-    That bias is structural — it comes from aiming at a chord rather than the
-    arc — and no amount of tuning removes it. MPC drives it to near zero because
-    it has the path's curvature over the whole horizon and can lead the corner
-    instead of reacting to it.
+    An earlier version of this figure compared Pure Pursuit's self-reported
+    error against MPC's and showed a 22x gap. That was a measurement bug, not a
+    result: Pure Pursuit measured from its lookahead index, several metres
+    ahead of the car. Both are now scored by the same independent scorer.
+
+    What is left is smaller and more useful. On a circle Pure Pursuit is already
+    essentially exact, so MPC has nothing to add. The case for MPC is varying
+    curvature and, more importantly, what happens when the plant stops matching
+    the model — lag, latency, noise, a slow pose feed.
     """
     from mila_control.mpc import MPC, MPCConfig
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.4), constrained_layout=True)
-    cases = [("Constant radius, R = 15 m", P.circle(radius=15.0, turns=1.0)),
-             ("Slalom, 4 m / 40 m", P.slalom(160.0, 4.0, 40.0)),
-             ("Figure-eight, R = 30 m", P.figure_eight(radius=30.0))]
+    sla = P.slalom(160.0, 4.0, 40.0)
+    conds = [("ideal", {}),
+             ("steering\nlag 0.1 s", dict(steer_tau=0.10)),
+             ("pose\nlatency 0.1 s", dict(pose_latency_s=0.10)),
+             ("pose noise\n0.05 m", dict(pose_noise_m=0.05, seed=3)),
+             ("pose at\n10 Hz", dict(pose_rate_hz=10.0))]
 
-    for ax, (name, pth) in zip(axes, cases):
-        pp = run(pth, controller=PurePursuit(pth, PurePursuitConfig()),
-                 v_target=6.0, t_max=200.0)
-        mp = run(pth, controller=MPC(pth, MPCConfig()),
-                 v_target=6.0, t_max=200.0)
-        ax.plot(pp.t, pp.arr("cross_track"), color=C_CAR, lw=1.6,
-                label=f"Pure Pursuit  (rms {pp.xte_rms:.3f} m)")
-        ax.plot(mp.t, mp.arr("cross_track"), color=C_REF, lw=1.6,
-                label=f"MPC  (rms {mp.xte_rms:.3f} m)")
-        ax.axhline(0, color="0.75", lw=0.9, zorder=0)
-        ax.legend(frameon=False, fontsize=8, loc="best")
-        _tidy(ax, "t (s)", "cross-track error (m)", name)
+    pp_v, mpc_v = [], []
+    for _, kw in conds:
+        pp_v.append(run(sla, controller=PurePursuit(sla, PurePursuitConfig()),
+                        v_target=6.0, t_max=120.0, **kw).xte_rms)
+        mpc_v.append(run(sla, controller=MPC(sla, MPCConfig()),
+                         v_target=6.0, t_max=120.0, **kw).xte_rms)
+
+    fig, (a0, a1) = plt.subplots(1, 2, figsize=(13, 4.6), constrained_layout=True)
+
+    idx = np.arange(len(conds))
+    a0.bar(idx - 0.19, pp_v, 0.38, color=C_CAR, label="Pure Pursuit")
+    a0.bar(idx + 0.19, mpc_v, 0.38, color=C_REF, label="MPC")
+    a0.set_xticks(idx)
+    a0.set_xticklabels([c[0] for c in conds], fontsize=8)
+    a0.legend(frameon=False, fontsize=9)
+    _tidy(a0, "", "cross-track rms (m)",
+          "Slalom at 6 m/s — MPC's margin is in the mismatch, not the ideal case")
+
+    # Constant curvature: the case where Pure Pursuit wins and MPC cannot help.
+    circ = P.circle(radius=15.0, turns=1.0)
+    pp = run(circ, controller=PurePursuit(circ, PurePursuitConfig()),
+             v_target=6.0, t_max=200.0)
+    mp = run(circ, controller=MPC(circ, MPCConfig()), v_target=6.0, t_max=200.0)
+    a1.plot(pp.t, pp.arr("cross_track") * 1e3, color=C_CAR, lw=1.6,
+            label=f"Pure Pursuit  (rms {pp.xte_rms*1e3:.1f} mm)")
+    a1.plot(mp.t, mp.arr("cross_track") * 1e3, color=C_REF, lw=1.6,
+            label=f"MPC  (rms {mp.xte_rms*1e3:.1f} mm)")
+    a1.axhline(0, color="0.75", lw=0.9, zorder=0)
+    a1.legend(frameon=False, fontsize=9)
+    _tidy(a1, "t (s)", "cross-track error (mm)",
+          "Circle R = 15 m — note the axis is MILLIMETRES; both are near-exact")
 
     fig.savefig(os.path.join(out, "07_mpc_vs_pure_pursuit.png"), dpi=150)
     plt.close(fig)

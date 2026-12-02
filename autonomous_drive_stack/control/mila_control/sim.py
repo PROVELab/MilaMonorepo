@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import numpy as np
 
 from .path import Path
 from .pure_pursuit import PurePursuit, PurePursuitConfig
-from .vehicle import KinematicBicycle, VehicleParams, VehicleState, speed_controller
+from .vehicle import (KinematicBicycle, SteeringActuator, VehicleParams,
+                      VehicleState, speed_controller)
 
 
 @dataclass
@@ -72,13 +73,43 @@ class RunLog:
 def run(path: Path, controller: Optional[PurePursuit] = None,
         vehicle: Optional[KinematicBicycle] = None,
         v_target: float = 6.0, dt: float = 0.02, t_max: float = 120.0,
-        start_offset: float = 0.0) -> RunLog:
+        start_offset: float = 0.0,
+        steer_tau: float = 0.0, steer_deadband_rad: float = 0.0,
+        pose_noise_m: float = 0.0, yaw_noise_rad: float = 0.0,
+        pose_latency_s: float = 0.0, pose_rate_hz: float = 0.0,
+        seed: int = 0) -> RunLog:
     """Drive `path` closed-loop and return the log.
 
     `start_offset` places the vehicle that many metres to the left of the start,
     which is how you see the approach transient — behaviour a run starting
     perfectly on the path hides completely.
+
+    MODEL MISMATCH. Everything below degrades the PLANT or the MEASUREMENT
+    without telling either controller. All default to zero, so a call that
+    passes none of them reproduces the ideal case exactly.
+
+      steer_tau           first-order steering actuator lag, seconds
+      steer_deadband_rad  commands smaller than this move nothing (friction,
+                          backlash). Punishes reliance on fine adjustment.
+      pose_noise_m        Gaussian noise on the position handed to the controller
+      yaw_noise_rad       Gaussian noise on the heading handed to the controller
+      pose_latency_s      the pose is this many seconds STALE. Usually worse
+                          than noise: noise averages out, delay does not. A
+                          controller can compensate for a known delay, so this
+                          is where a predictive controller should earn its keep.
+      pose_rate_hz        localisation updates at this rate while control runs
+                          at 1/dt, so the same pose is reused between updates.
+                          0 means every tick gets a fresh one.
+
+    This is the difference between testing a controller and flattering it. MPC
+    predicts with a kinematic bicycle; evaluating it on a perfect kinematic
+    bicycle asks whether it can track a model of itself. The real question is
+    what happens when the plant is not the model — which is what happens the
+    moment this meets PhysX.
     """
+    rng = np.random.default_rng(seed)
+    actuator = SteeringActuator(steer_tau, deadband=steer_deadband_rad)
+
     veh = vehicle or KinematicBicycle(VehicleParams())
     ctl = controller or PurePursuit(path, PurePursuitConfig(
         wheel_base=veh.p.wheel_base, max_steer=veh.p.max_steer))
@@ -89,35 +120,71 @@ def run(path: Path, controller: Optional[PurePursuit] = None,
                              y=float(p0[1] + start_offset * math.cos(yaw0)),
                              yaw=yaw0, v=v_target * 0.5)
 
-    log, t, travelled = RunLog(), 0.0, 0.0
+    # Scoring index, advanced from the vehicle's TRUE pose and kept entirely
+    # separate from whatever index a controller uses internally.
+    #
+    # ALWAYS scored this way, including the ideal case. An earlier version only
+    # did this when noise was on and otherwise trusted the controller's own
+    # reported error — which meant two different metrics in one table. Pure
+    # Pursuit's self-report was measured from its LOOKAHEAD index, several
+    # metres ahead of the car, so it read 7x to 680x too high and the whole
+    # MPC-versus-Pure-Pursuit comparison was wrong. One scorer, used for
+    # everything, is how that stays fixed.
+    true_idx = 0
+
+    pose_buf: List[Tuple[float, float, float]] = []
+    lat_steps = int(round(pose_latency_s / dt)) if pose_latency_s > 0 else 0
+    hold_steps = int(round((1.0 / pose_rate_hz) / dt)) if pose_rate_hz > 0 else 1
+    held: Optional[Tuple[float, float, float]] = None
+
+    log, t, travelled, k = RunLog(), 0.0, 0.0, 0
     while t < t_max:
         s = veh.state
 
         # Stop once the vehicle has covered the path's arc length. This is what
         # terminates a CLOSED path: "am I near the end point" is true before a
-        # loop has gone anywhere. Without it the run keeps driving a second lap
-        # while cross-track error is silently measured against the path's final
-        # point — which reads as a 50 m tracking failure that never happened.
+        # loop has gone anywhere.
         if travelled >= path.length:
             break
 
-        steer, dbg = ctl.step(s.x, s.y, s.yaw, s.v, dt)
+        # ---- build the measurement the controller actually receives --------
+        pose_buf.append((s.x, s.y, s.yaw))
+        src = pose_buf[max(0, len(pose_buf) - 1 - lat_steps)]   # stale by latency
+        if hold_steps > 1:
+            if held is None or k % hold_steps == 0:
+                held = src                                       # new fix arrived
+            src = held                                           # else reuse it
+        mx, my, myaw = src
+        if pose_noise_m:
+            mx += rng.normal(0.0, pose_noise_m)
+            my += rng.normal(0.0, pose_noise_m)
+        if yaw_noise_rad:
+            myaw += rng.normal(0.0, yaw_noise_rad)
+
+        steer_cmd, dbg = ctl.step(mx, my, myaw, s.v, dt)
+        steer = actuator.step(steer_cmd, dt)      # what the wheels actually do
         accel = speed_controller(s.v, v_target)
+
+        true_idx = path.nearest_index(s.x, s.y, start=true_idx)
+        xte_true = path.cross_track_error(s.x, s.y, start=true_idx)
 
         log.t.append(t); log.x.append(s.x); log.y.append(s.y)
         log.yaw.append(s.yaw); log.v.append(s.v)
-        log.steer.append(steer); log.steer_raw.append(dbg.steer_raw)
-        log.lookahead.append(dbg.lookahead); log.cross_track.append(dbg.cross_track)
+        log.steer.append(steer); log.steer_raw.append(steer_cmd)
+        log.lookahead.append(dbg.lookahead)
+        log.cross_track.append(xte_true)
         if dbg.goal_xy is not None:
             log.goal_x.append(float(dbg.goal_xy[0])); log.goal_y.append(float(dbg.goal_xy[1]))
         else:
             log.goal_x.append(float("nan")); log.goal_y.append(float("nan"))
 
-        if ctl.state.finished:
+        if getattr(ctl, "finished", False) or getattr(
+                getattr(ctl, "state", None), "finished", False):
             break
         veh.step(steer, accel, dt)
         travelled += abs(veh.state.v) * dt
         t += dt
+        k += 1
 
     return log
 
