@@ -4,7 +4,7 @@ default: build
 src_dir := source_directory()
 
 init:
-    git submodule update --init --recursive thirdparty/ouster-sdk
+    git submodule update --init --recursive  --remote thirdparty/ouster-sdk
     @if [ ! -f CMakeUserPresets.json ] && [ -f CMakeUserPresets.json.example ]; then \
         cp CMakeUserPresets.json.example CMakeUserPresets.json; \
         echo "Created CMakeUserPresets.json from template"; \
