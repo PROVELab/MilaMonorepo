@@ -1,8 +1,14 @@
 # Simulation and Perception Benchmarking
 
-Run all commands from the repository root. Both machines must be connected through Tailscale.
+Both machines must be connected through Tailscale.
 
-## 1. Launch Isaac Sim (RTX)
+## 1. Launch Isaac Sim (Simulation Computer)
+
+Navigate to the repository:
+
+```bash
+cd ~/MilaMonorepo
+```
 
 Local:
 ```bash
@@ -22,6 +28,14 @@ bash deployment/launch_simulation.sh remote n
 Open `benchmarking.usd`, allow Python scripts, and press Play.
 
 ## 2. Launch Perception (Jetson AGX)
+
+Navigate to the repository:
+
+```bash
+cd ~/MilaMonorepo-cameras
+```
+
+Launch perception:
 
 ```bash
 bash deployment/launch_jetson.sh perception
@@ -51,7 +65,7 @@ Measures FPS, inference latency, GPU utilization, and memory usage.
 ## Important Notes
 
 - Stop the current Jetson launcher with `Ctrl+C` before switching modes to avoid running multiple detectors.
-- Keep Isaac Sim running and playing throughout benchmarking.
+- Keep Isaac Sim running and playing during benchmarking.
 - `60` is the benchmark duration in seconds.
 - Benchmarks currently use the single-image TensorRT engine.
-- Restart perception to reopen the viewer after benchmarking.
+- Restart perception after benchmarking to reopen the viewer.
