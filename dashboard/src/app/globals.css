@@ -1067,3 +1067,42 @@ button {
     font-size: 18px;
   }
 }
+
+/* Local navigation is a passive overlay; it must not cover drive controls. */
+.path-map {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  width: 280px;
+  z-index: 2;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(13, 16, 14, 0.93);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+  pointer-events: none;
+}
+.path-map__heading, .path-map__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  color: var(--muted);
+}
+.path-map__heading { margin-bottom: 8px; color: var(--foreground); }
+.path-map__live { color: var(--accent); }
+.path-map__status { color: #d8c48a; }
+.path-map__canvas { position: relative; background: rgba(255, 255, 255, .025); border-radius: 4px; overflow: hidden; }
+.path-map__canvas svg { display: block; width: 100%; height: auto; }
+.path-map__empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.path-map__footer { margin-top: 8px; font-size: 9px; letter-spacing: .04em; }
+.path-map__footer span:first-child { display: flex; align-items: center; gap: 6px; }
+.path-map__footer i { display: inline-block; width: 14px; height: 2px; background: var(--accent); }
+.drive-view__controls { right: 320px; }
+@media (max-width: 900px) {
+  .path-map { width: 210px; right: 12px; bottom: 12px; }
+  .drive-view__controls { right: 230px; left: 12px; bottom: 12px; }
+}

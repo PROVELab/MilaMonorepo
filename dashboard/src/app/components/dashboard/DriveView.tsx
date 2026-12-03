@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { DriveMode } from "../../types/telemetry";
+import type { DriveMode, NavigationSnapshot } from "../../types/telemetry";
+import { PathMap } from "./PathMap";
 import { VehicleScene } from "../VehicleScene";
 import { Tachometer } from "../hud/Tachometer";
 import { DriveModeSelector } from "../hud/DriveModeSelector";
 import { CruiseControlPanel } from "../hud/CruiseControlPanel";
 
 interface Props {
+  navigation?: NavigationSnapshot | null;
   driveMode: DriveMode;
   motorRpm: number | null;
   pedalPct: number | null;
@@ -35,6 +37,7 @@ type CenterViewId = "scene" | "charts";
 const CENTER_VIEWS: CenterViewId[] = ["scene", "charts"];
 
 export function DriveView({
+  navigation,
   driveMode,
   motorRpm,
   pedalPct,
@@ -85,6 +88,7 @@ export function DriveView({
           />
         )}
       </div>
+      <PathMap navigation={navigation} />
     </div>
   );
 }

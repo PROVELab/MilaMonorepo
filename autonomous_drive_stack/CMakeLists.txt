@@ -13,6 +13,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(SENSOR_HOSTNAME "169.254.201.112")
 
+include(CTest)
+add_subdirectory(pathCreation)
+
 # Suppress GCC 15/16's strict template body checking on spdlog
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION
    VERSION_GREATER_EQUAL 15)

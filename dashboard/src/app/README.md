@@ -12,6 +12,13 @@ Telemetry rules:
 
 - Show data only when it is sourced from the backend VSR snapshot.
 - Do not invent vehicle values in the browser.
+- The drive view's path map waits for an optional `navigation` snapshot from
+  the backend. It does not currently receive planner or localization data. When
+  that integration exists, provide a coherent pose and path in the same metric
+  frame and a Unix timestamp in milliseconds (see `NavigationSnapshot` in
+  `types/telemetry.ts`). Publish an empty path when planning fails. The UI hides
+  snapshots older than two seconds, including if dashboard polling stops; clocks
+  must be synchronized and the adapter must reject stale or out-of-order data.
 - Motor speed is displayed as RPM until MPH is added to the VSR.
 - Drive mode reflects the VSR stream, not optimistic button state.
 - Logs come from the backend live text log buffer.
