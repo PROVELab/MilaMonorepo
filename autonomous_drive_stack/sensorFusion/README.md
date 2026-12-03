@@ -156,6 +156,55 @@ export ROS_DOMAIN_ID=0
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 ```
 
+### Optional: open the five terminals from the laptop
+
+After the one-time preparation in sections 1–3 is complete, a laptop-local
+launcher can open the five recurring SSH sessions. It starts exactly the
+processes documented below; it does not clone, install, build, open the USD,
+or press Play in Isaac Sim.
+
+```bash
+mkdir -p ~/.config/mila-fusion
+cp tools/fusion-terminals.conf.example ~/.config/mila-fusion/terminals.conf
+# Edit terminals.conf: remote username, Tailscale host/IP, and ports.
+# Remote paths default to /home/<REMOTE_USER>; override REMOTE_HOME if needed.
+tools/launch_fusion_terminals.sh --config ~/.config/mila-fusion/terminals.conf
+```
+
+The launcher opens separate windows for Isaac Sim, detector, fusion, viewer,
+and topic inspection. Run it from the laptop's checkout. It uses the normal
+SSH password prompt when no key is available, then reuses that authenticated
+connection for the five windows. SSH keys or `ssh-agent` are still recommended.
+The private config is kept outside the checkout; do not add a password to it.
+
+#### Optional: lane-overlay browser mode
+
+The standard viewer is the cone-box mode. The existing lane prototype can also
+run on the current scene's front camera without changing its source code. This
+mode shows the node's debug image in the same browser viewer, so the viewer can
+show either cone boxes or lane overlays at a time, not both. It does not add
+lanes to `mila_ros` fusion.
+
+On the remote GPU once, install the external CLRerNet source and checkpoint:
+
+```bash
+~/.pixi/bin/pixi add --manifest-path ~/mila-ros-env/pixi.toml \
+  ros-jazzy-nav-msgs ros-jazzy-visualization-msgs scipy
+
+git clone https://github.com/DRTS-Lab-Edge-AI-Optimization/CLRerNet-CULane-GPU-Profiling.git \
+  "$HOME/clrernet_pt"
+curl -fL --retry 3 \
+  https://github.com/hirotomusiker/CLRerNet/releases/download/v0.1.0/clrernet_culane_dla34_ema.pth \
+  -o "$HOME/clrernet_pt/clrernet_culane_dla34_ema.pth"
+```
+
+Then set `VIEWER_MODE="lanes"` in the laptop config and launch as usual. The
+fourth terminal starts the lane node and the browser viewer together. The front
+tile at `http://TAILSCALE_IP:8765` shows magenta raw model detections. Other
+colours and the published metric path use the lane node's currently unverified
+camera-pose parameters, so they should not yet be treated as metric output.
+Set `VIEWER_MODE="cones"` to restore the YOLO-box viewer.
+
 ### Terminal 1: native Isaac Sim streaming
 
 In a fresh SSH session, outside the Pixi environment:

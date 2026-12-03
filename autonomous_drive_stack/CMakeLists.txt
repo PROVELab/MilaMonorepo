@@ -31,6 +31,7 @@ endif()
 
 find_package(Eigen3 CONFIG REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 
@@ -102,6 +103,21 @@ add_executable(mila_ros
 target_link_libraries(mila_ros PRIVATE
     mila_projection
     rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+    ${vision_msgs_TARGETS}
+)
+
+# Live adapter for the first path-creation integration step. It deliberately
+# publishes only an obstacle grid; path planning still needs lane boundaries,
+# a vehicle pose, and a goal supplied by their respective systems.
+add_executable(mila_object_grid
+    sensorFusion/src/ObjectGridNode.cpp
+)
+target_compile_features(mila_object_grid PRIVATE cxx_std_23)
+target_link_libraries(mila_object_grid PRIVATE
+    prove_planner
+    rclcpp::rclcpp
+    ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS}
     ${vision_msgs_TARGETS}
 )

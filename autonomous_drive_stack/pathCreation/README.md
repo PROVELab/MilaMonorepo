@@ -10,6 +10,57 @@ The stack does not yet have perception, localization, or controls interfaces.
 The example in `examples/planner_updates.cpp` shows the handoff using successive
 map snapshots; it does not connect to real sensors or command a vehicle.
 
+## Live fused-object grid (simulation diagnostic)
+
+The main autonomy-stack build also provides `mila_object_grid`, a deliberately
+small ROS 2 adapter for inspecting the live fusion output before connecting the
+full planner. It subscribes to `/fusion/detections`
+(`vision_msgs/msg/Detection3DArray`), projects each 3D box onto the XY plane in
+the incoming frame, and publishes:
+
+- `/path_creation/object_grid` (`nav_msgs/msg/OccupancyGrid`): free cells are
+  `0`; cells touched by objects are `100`.
+- `/path_creation/object_grid_image` (`sensor_msgs/msg/Image`, `bgr8`): a gray
+  background with blue object footprints for easy visual inspection.
+
+Fusion can publish zero dimensions when it has too few LiDAR points to estimate
+an object's extent. The adapter clamps every finite box dimension to
+`minimum_object_dimension` (default `1.0` metre) before rasterizing it. This is
+a conservative visualization/safety placeholder, not an object-size estimate.
+Malformed positions, headers, or timestamps are discarded rather than causing
+the complete frame to fail.
+
+Build the main stack on the simulator host after installing `ros-jazzy-nav-msgs`
+in the Pixi environment, then run the node in a new ROS terminal:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_object_grid
+```
+
+The default grid is 30 m by 20 m in the fusion message frame (`Ouster` in the
+current Isaac scene), with 0.25 m cells and origin `(-20, -10)`. Override its
+geometry or the minimum footprint when needed:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_object_grid --ros-args \
+  -p minimum_object_dimension:=1.0 \
+  -p resolution:=0.25 -p grid_width:=120 -p grid_height:=80 \
+  -p origin_x:=-20.0 -p origin_y:=-10.0
+```
+
+For a browser view on port 8766, start this separately on the simulator host:
+
+```bash
+cd ~/MilaMonorepo/autonomous_drive_stack/pathCreation
+pixi run --manifest-path ~/mila-ros-env/pixi.toml python object_grid_viewer.py
+```
+
+Open `http://TAILSCALE_IP:8766` on the laptop. This grid contains only the
+latest fused-object footprints; it does not yet establish road boundaries,
+unknown space, vehicle pose, a destination, or a planned path.
+
 ## Build and try it
 
 From the repository root:

@@ -20,7 +20,7 @@
 #define STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
 #endif
 
-        typedef struct {
+typedef struct {
     uint8_t crit_count_max;
     int32_t minCritical;
     int32_t maxCritical;
