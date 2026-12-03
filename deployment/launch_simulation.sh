@@ -1,16 +1,14 @@
-
 #!/bin/bash
 set -e
 
 cd "$(dirname "$0")/.."
 
 ISAAC_PATH="${ISAAC_PATH:-/opt/isaacsim}"
-JETSON_IP="${JETSON_IP:-100.107.219.14}"
+SIM_IP="${SIM_IP:-$(tailscale ip -4)}"
 
 MODE="${1:-local}"
 PERSON="${2:-}"
 
-# Validate launch mode
 case "$MODE" in
     local)
         ;;
@@ -52,7 +50,7 @@ export PYTHONPATH="$ROS_PATH/rclpy:${PYTHONPATH:-}"
 # Start TCP sender
 "$ISAAC_PATH/python.sh" \
     autonomous_drive_stack/networking/ros2_tcp_bridge.py \
-    send --host "$JETSON_IP" &
+    send --host "$SIM_IP" &
 
 SENDER_PID=$!
 
@@ -84,4 +82,3 @@ else
         --enable isaacsim.ros2.bridge
 
 fi
-

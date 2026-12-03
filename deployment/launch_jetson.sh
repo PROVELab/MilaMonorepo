@@ -1,4 +1,3 @@
-
 #!/bin/bash
 set -e
 
@@ -9,7 +8,7 @@ MODE="${1:-perception}"
 SECONDS_TO_RUN="${2:-30}"
 YOLO_ENV="${YOLO_ENV:-$HOME/yolo-env}"
 YOLO_MODEL="${YOLO_MODEL:-$HOME/models/cone_v11m.engine}"
-JETSON_IP="${JETSON_IP:-100.107.219.14}"
+SIM_IP="${SIM_IP:-100.99.16.110}"
 
 # ROS2 environment
 unset PYTHONPATH LD_LIBRARY_PATH ROS_DISCOVERY_SERVER
@@ -27,10 +26,10 @@ case "$MODE" in
         ;;
 esac
 
-# Start TCP receiver in background
+# Start TCP receiver
 /usr/bin/python3 \
     autonomous_drive_stack/networking/ros2_tcp_bridge.py \
-    receive --host "$JETSON_IP" &
+    receive --host "$SIM_IP" &
 
 RECEIVER_PID=$!
 

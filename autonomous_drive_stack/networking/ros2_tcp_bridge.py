@@ -1,7 +1,10 @@
 """Forward ROS 2 messages over TCP.
 
-Jetson:              python3 ros2_tcp_bridge.py receive
-Simulation machine:  python3 ros2_tcp_bridge.py send
+Simulation machine: python3 ros2_tcp_bridge.py send
+Jetson:             python3 ros2_tcp_bridge.py receive
+
+The simulation machine listens.
+The Jetson connects and receives camera images and ground truth.
 """
 
 import argparse
@@ -20,7 +23,7 @@ from vision_msgs.msg import Detection2DArray
 
 
 # Network configuration
-DEFAULT_HOST = "100.107.219.14"
+DEFAULT_HOST = "100.99.16.110"
 DEFAULT_PORT = 9000
 
 # Camera configuration
@@ -115,7 +118,7 @@ def decompress_image(message):
 
 
 def send_mode(host, port):
-    """Run on any Isaac Sim computer."""
+    """Run on the Isaac Sim computer."""
     rclpy.init()
     node = Node("isaac_tcp_sender")
 
@@ -187,66 +190,87 @@ def send_mode(host, port):
         daemon=True
     ).start()
 
-    # Connect to the Jetson
-    while rclpy.ok():
-        try:
+    # Start TCP server on the simulation computer
+    with socket.socket(
+        socket.AF_INET, socket.SOCK_STREAM
+    ) as server:
+
+        server.setsockopt(
+            socket.SOL_SOCKET,
+            socket.SO_REUSEADDR,
+            1
+        )
+
+        server.bind((host, port))
+        server.listen(1)
+        server.settimeout(1)
+
+        print(
+            f"Waiting for Jetson on {host}:{port}",
+            flush=True
+        )
+
+        while rclpy.ok():
+
+            try:
+                conn, address = server.accept()
+
+            except socket.timeout:
+                continue
+
             print(
-                f"Connecting to Jetson at {host}:{port}",
+                f"Connected to Jetson: {address}",
                 flush=True
             )
 
-            with socket.create_connection(
-                (host, port), timeout=10
-            ) as conn:
+            with conn:
+                conn.settimeout(10)
 
-                print("Connected to Jetson", flush=True)
+                try:
+                    while rclpy.ok():
 
-                while rclpy.ok():
+                        with lock:
+                            while not outgoing and rclpy.ok():
+                                lock.wait(timeout=1)
 
-                    with lock:
-                        while not outgoing and rclpy.ok():
-                            lock.wait(timeout=1)
-
-                        if not rclpy.ok():
-                            break
-
-                        # Send cameras in round-robin order
-                        for offset in range(NUM_CAMERAS):
-                            index = (
-                                next_index + offset
-                            ) % NUM_CAMERAS
-
-                            if index in outgoing:
-                                payload = outgoing.pop(index)
-
-                                next_index = (
-                                    index + 1
-                                ) % NUM_CAMERAS
-
+                            if not rclpy.ok():
                                 break
 
-                    # Send image followed by ground truth
-                    for topic_index, data in (
-                        (index, payload[0]),
-                        (index + NUM_CAMERAS, payload[1])
-                    ):
-                        header = struct.pack(
-                            "!BI", topic_index, len(data)
-                        )
+                            # Send cameras in round-robin order
+                            for offset in range(NUM_CAMERAS):
+                                index = (
+                                    next_index + offset
+                                ) % NUM_CAMERAS
 
-                        conn.sendall(header + data)
+                                if index in outgoing:
+                                    payload = outgoing.pop(index)
 
-        except OSError as exc:
-            print(
-                f"Disconnected: {exc}. Retrying in 3 seconds.",
-                flush=True
-            )
+                                    next_index = (
+                                        index + 1
+                                    ) % NUM_CAMERAS
 
-            with lock:
-                outgoing.clear()
-                pending.clear()
+                                    break
 
-            threading.Event().wait(3)
+                        # Send image followed by ground truth
+                        for topic_index, data in (
+                            (index, payload[0]),
+                            (index + NUM_CAMERAS, payload[1])
+                        ):
+                            header = struct.pack(
+                                "!BI", topic_index, len(data)
+                            )
+
+                            conn.sendall(header + data)
+
+                except OSError as exc:
+                    print(
+                        f"Disconnected: {exc}. Waiting for Jetson.",
+                        flush=True
+                    )
+
+                    with lock:
+                        outgoing.clear()
+                        pending.clear()
 
 
 def receive_mode(host, port):
@@ -264,72 +288,62 @@ def receive_mode(host, port):
         for _, dst, msg_type in TOPICS
     ]
 
-    # Start the TCP server
-    with socket.socket(
-        socket.AF_INET, socket.SOCK_STREAM
-    ) as server:
+    # Connect to the simulation computer
+    while rclpy.ok():
 
-        server.setsockopt(
-            socket.SOL_SOCKET,
-            socket.SO_REUSEADDR,
-            1
-        )
+        try:
+            print(
+                f"Connecting to simulation at {host}:{port}",
+                flush=True
+            )
 
-        server.bind((host, port))
-        server.listen(1)
-        server.settimeout(1)
+            with socket.create_connection(
+                (host, port), timeout=10
+            ) as sock:
 
-        print(
-            f"Waiting for simulation computer on {host}:{port}",
-            flush=True
-        )
+                print(
+                    "Connected to simulation",
+                    flush=True
+                )
 
-        while rclpy.ok():
-            try:
-                sock, address = server.accept()
+                # Allow the simulation to remain paused
+                sock.settimeout(None)
 
-            except socket.timeout:
-                continue
+                while rclpy.ok():
 
-            print(f"Connected to {address}", flush=True)
-
-            with sock:
-                sock.settimeout(10)
-
-                try:
-                    while rclpy.ok():
-
-                        # Read the 5-byte packet header
-                        index, size = struct.unpack(
-                            "!BI", read_exact(sock, 5)
-                        )
-
-                        # Validate the packet
-                        if index >= len(TOPICS) or size > MAX_MESSAGE:
-                            raise ValueError("Invalid bridge packet")
-
-                        # Read and reconstruct the ROS message
-                        payload = read_exact(sock, size)
-
-                        msg = deserialize_message(
-                            payload,
-                            TOPICS[index][2]
-                        )
-
-                        # Restore compressed images
-                        if isinstance(msg, Image):
-                            if msg.encoding == "jpeg":
-                                if not decompress_image(msg):
-                                    continue
-
-                        # Publish the message locally
-                        publishers[index].publish(msg)
-
-                except (OSError, ValueError) as exc:
-                    print(
-                        f"Disconnected: {exc}. Waiting for reconnection.",
-                        flush=True
+                    # Read the 5-byte packet header
+                    index, size = struct.unpack(
+                        "!BI", read_exact(sock, 5)
                     )
+
+                    # Validate the packet
+                    if index >= len(TOPICS) or size > MAX_MESSAGE:
+                        raise ValueError("Invalid bridge packet")
+
+                    # Read and reconstruct the ROS message
+                    payload = read_exact(sock, size)
+
+                    msg = deserialize_message(
+                        payload,
+                        TOPICS[index][2]
+                    )
+
+                    # Restore compressed images
+                    if isinstance(msg, Image):
+                        if msg.encoding == "jpeg":
+                            if not decompress_image(msg):
+                                continue
+
+                    # Publish the message locally
+                    publishers[index].publish(msg)
+
+        except (OSError, ValueError) as exc:
+            print(
+                f"Disconnected: {exc}. Retrying in 3 seconds.",
+                flush=True
+            )
+
+            threading.Event().wait(3)
 
 
 if __name__ == "__main__":
