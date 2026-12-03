@@ -1,13 +1,12 @@
 #include "prove/path_stability.hpp"
+#include "path_geometry.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace prove::planning {
-namespace {
+namespace prove::planning::path_geometry {
 constexpr double two_pi = 6.28318530717958647692;
-struct Projection { double s; double distance; bool ambiguous; };
 
 bool validPath(const std::vector<PathPoint>& path) {
     if (path.size() < 2) return false;
@@ -50,11 +49,14 @@ Pose interpolate(const std::vector<PathPoint>& path, double s) {
     return {a.pose.x+t*(b.pose.x-a.pose.x), a.pose.y+t*(b.pose.y-a.pose.y),
             std::remainder(a.pose.yaw+t*std::remainder(b.pose.yaw-a.pose.yaw,two_pi),two_pi)};
 }
-} // namespace
+} // namespace prove::planning::path_geometry
+
+namespace prove::planning {
 
 StabilityResult measurePathStability(const std::vector<PathPoint>& previous,
                                      const std::vector<PathPoint>& next,
                                      Pose current, const StabilityConfig& config) {
+    using namespace path_geometry;
     StabilityResult result;
     if (!validPath(previous) || !validPath(next) || !std::isfinite(current.x) ||
         !std::isfinite(current.y) || !std::isfinite(current.yaw) ||

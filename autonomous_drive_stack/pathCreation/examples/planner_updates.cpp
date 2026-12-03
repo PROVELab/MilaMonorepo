@@ -29,7 +29,8 @@ int main() {
     const Pose current{5.0, 10.0, 0.0}; // Rear axle, in the map's frame.
     const Pose goal{32.0, 10.0, 0.0};
     Config config;
-    config.max_expansions = 10000;
+    config.max_expansions = 50000;
+    config.previous_path_weight = 0.25; // Example tuning for these snapshots.
     std::vector<PathPoint> active_path;
 
     // In production this loop is driven by fresh perception and localization
@@ -58,6 +59,6 @@ int main() {
             send_to_controls(failure, active_path);
             continue;
         }
-        send_to_controls(plan(map.grid, current, goal, config), active_path);
+        send_to_controls(plan(map.grid, current, goal, config, active_path), active_path);
     }
 }

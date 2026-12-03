@@ -48,6 +48,18 @@ This validator is an explicit call; the planner and examples do not
 automatically use it as a publication gate. It does not check collisions,
 staleness, speed, the current steering state, or actuator feasibility.
 
+For successive plans, pass the last accepted path as the final argument to
+`plan` or `planToDestination`. `Config::previous_path_weight` defaults to zero.
+A positive weight adds that weight times the RMS XY position difference, in
+meters, to the Hybrid A* cost. `Config::previous_path_horizon_m` sets the
+comparison distance ahead of the current rear axle and defaults to 5 m. The planner projects the current
+pose onto the previous path and compares positions at equal arc distances over
+the shared forward length. Both paths must be in the same time-aligned frame.
+The penalty is skipped when the weight or horizon is zero, or when the previous
+path has no usable forward overlap. This includes ambiguous projections and
+projections more than 2 m from the current pose. The smoother also uses the RMS
+penalty. Collision checks use the current grid for every candidate.
+
 `prove/path_stability.hpp` supplies `measurePathStability` to compare successive
 paths from the current rear-axle position. It reports mean and maximum lateral,
 position, and heading changes over the requested forward distance, plus the
@@ -57,8 +69,9 @@ measures path change, but does not preserve, smooth, or select paths.
 
 `jitter_evaluation` outputs CSV for 21 synthetic snapshots, perturbing one
 obstacle by up to ±0.1 m in each horizontal coordinate and ±0.03 rad in yaw.
-It reports planning time, search expansions, and changes between successive
-paths over the first 5 m. These are illustrative perturbations, not measured
+It uses a previous-path weight of 1.0 and reports planning time, search
+expansions, and changes between successive paths over the first 5 m.
+These are illustrative perturbations, not measured
 sensor noise or a real-world safety test. Run the command above to reproduce it.
 The example assumes a visible demo rectangle; it does not simulate occlusions,
 vehicle tracking, or a live perception stream.
@@ -284,7 +297,7 @@ route handling with the other teams before using this on the vehicle.
    `hypot(length, width) / 2`) rather than guessing its yaw. Sizes must include
    the uncertainty needed to cover the physical obstacle.
 4. If either build step fails, clear the previous path and signal controls to
-   stop. Otherwise call `plan(map.grid, start, goal, config)` and send the
+   stop. Otherwise call `plan(map.grid, start, goal, config, active_path)` and send the
    result, including failures, to controls. See `examples/planner_updates.cpp`.
 
 The builder marks cells touched by a boundary or obstacle occupied, cells

@@ -17,6 +17,7 @@ int main() {
     const Pose current{5, 0, 0}, destination{35, 0, 0};
     const double horizon_m = 10.0;
     Config planner_config;
+    planner_config.previous_path_weight = 1.0;
     const StabilityConfig stability_config{5.0, 0.25, 2.0};
     std::mt19937 generator(2026);
     const auto sample = [&]() {
@@ -42,7 +43,7 @@ int main() {
             return 1;
         }
         const auto start = std::chrono::steady_clock::now();
-        const auto result = planToDestination(grid.grid, current, destination, horizon_m, planner_config);
+        const auto result = planToDestination(grid.grid, current, destination, horizon_m, planner_config, previous);
         const double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         std::cout << std::fixed << std::setprecision(5) << trial << ',' << dx << ',' << dy << ',' << dyaw << ',';
         if (result.status != DestinationStatus::path_ready) {

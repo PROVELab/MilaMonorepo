@@ -1,4 +1,5 @@
 #include "prove/planner.hpp"
+#include "prove/path_stability.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -75,10 +76,44 @@ int main() {
     for (const auto& point : detour.path.path) moved_aside |= std::abs(point.pose.y) > 1.0;
     check(moved_aside, "the local path should move aside for the new obstacle");
 
-    // Failure never reuses a previous local path.
+    const Pose start{0, 0, 0};
+    const auto open_path = planToDestination(grid, start, destination, 10.0, config);
+    auto continuity = config;
+    continuity.previous_path_weight = 4.0;
+    const auto biased = planToDestination(grid, start, destination, 10.0, continuity, detour.path.path);
+    const auto unweighted_difference = measurePathStability(detour.path.path, open_path.path.path, start);
+    const auto weighted_difference = measurePathStability(detour.path.path, biased.path.path, start);
+    check(unweighted_difference.success && weighted_difference.success &&
+          weighted_difference.max_position_difference_m < unweighted_difference.max_position_difference_m,
+          "the RMS penalty should favor the previous path in the near field");
+    const auto changed_grid = planToDestination(obstacle, start, destination, 10.0, continuity, open_path.path.path);
+    check(changed_grid.path.success && std::abs(changed_grid.path.path.back().pose.y) > 1.0,
+          "a blocked previous path should still give way to a collision-free detour");
+
+    // Force straight motion to isolate the RMS calculation. The reference
+    // rises at 30 degrees, so the pointwise separation at distance s is k*s.
+    const std::vector<PathPoint> tilted{{start, 0, 0, 0}, {{std::sqrt(3.0), 1, 0}, 0, 0, 2}};
+    continuity.steering_penalty = 1000.0;
+    const double k = std::hypot(1.0 - std::sqrt(3.0) / 2.0, 0.5);
+    const auto short_path = planToDestination(grid, start, destination, 0.75, continuity, tilted);
+    const double rms = k * std::sqrt((0.125 * 0.125 + 0.375 * 0.375 + 0.625 * 0.625) / 3);
+    check(short_path.path.success &&
+          std::abs(short_path.path.cost - (0.75 + continuity.previous_path_weight * rms)) < 1e-9,
+          "a short terminal path should normalize the RMS by its actual overlap");
+    continuity.previous_path_horizon_m = 0.5;
+    const auto clipped = plan(grid, start, {1.5, 0, 0}, continuity, tilted);
+    const double clipped_rms = k * std::sqrt((0.125 * 0.125 + 0.375 * 0.375) / 2);
+    check(clipped.success && std::abs(clipped.cost - (0.75 + continuity.previous_path_weight * clipped_rms)) < 1e-9,
+          "the RMS comparison should end at the configured distance within a primitive");
+    continuity.previous_path_horizon_m = 0.0;
+    const auto disabled = plan(grid, start, {1.5, 0, 0}, continuity, tilted);
+    check(disabled.success && disabled.cost == 0.75, "zero comparison horizon should disable the penalty");
+
+    // Failure never reuses a previous local path, even with the bias enabled.
     auto blocked = grid;
     std::fill(blocked.cells.begin(), blocked.cells.end(), -1);
-    const auto failure = planToDestination(blocked, {0, 0, 0}, destination, 8.0, config);
+    continuity.previous_path_horizon_m = 5.0;
+    const auto failure = planToDestination(blocked, start, destination, 8.0, continuity, open_path.path.path);
     check(failure.status == DestinationStatus::no_path && failure.path.path.empty() &&
           !failure.path.reason.empty(), "blocked map should return no usable path");
     const auto invalid = planToDestination(grid, {0, 0, 0}, destination,

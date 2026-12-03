@@ -35,6 +35,8 @@ struct Config {
     bool require_goal_yaw = false;
     bool smooth_path = true;
     double vehicle_height = 2.063496; // Physical height for display. The grid is 2D.
+    double previous_path_horizon_m = 5.0;
+    double previous_path_weight = 0.0; // Cost per meter of RMS position error.
 };
 
 // Steering and curvature describe the incoming arc ending at this point.
@@ -50,7 +52,9 @@ struct Result {
 };
 
 // Forward-only Hybrid A*. An unsuccessful result always has an empty path.
-Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& config = {});
+// previous_path is the last accepted path in the same time-aligned frame.
+Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& config = {},
+            const std::vector<PathPoint>& previous_path = {});
 
 enum class DestinationStatus { path_ready, destination_reached, no_path };
 
@@ -66,6 +70,7 @@ struct DestinationResult {
 // the final trip length. The destination can lie outside the observed grid.
 // Failure always returns no_path with an empty path.
 DestinationResult planToDestination(const OccupancyGrid& grid, Pose start, Pose destination,
-                                    double horizon_m = 10.0, const Config& config = {});
+                                    double horizon_m = 10.0, const Config& config = {},
+                                    const std::vector<PathPoint>& previous_path = {});
 
 }  // namespace prove::planning

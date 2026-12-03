@@ -1,4 +1,6 @@
 #include "prove/planner.hpp"
+#include "prove/path_stability.hpp"
+#include "path_geometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -69,26 +71,78 @@ bool footprintFree(const OccupancyGrid& grid, const Config& cfg, Pose p, double 
 struct Key {
     std::size_t x, y;
     int heading, steering;
-    bool operator==(const Key& o) const { return x == o.x && y == o.y && heading == o.heading && steering == o.steering; }
+    double reference_distance;
+    bool operator==(const Key& o) const {
+        return x == o.x && y == o.y && heading == o.heading && steering == o.steering &&
+               reference_distance == o.reference_distance;
+    }
 };
 struct Hash {
     std::size_t operator()(const Key& k) const {
         std::size_t h = std::hash<std::size_t>{}(k.x);
         for (auto v : {k.y, static_cast<std::size_t>(k.heading), static_cast<std::size_t>(k.steering)})
             h ^= std::hash<std::size_t>{}(v) + 0x9e3779b9U + (h << 6) + (h >> 2);
+        if (k.reference_distance != 0.0)
+            h ^= std::hash<double>{}(k.reference_distance) + 0x9e3779b9U + (h << 6) + (h >> 2);
         return h;
     }
 };
-struct Node { Pose pose; double g; std::size_t parent; int steering; double distance; };
+struct Node {
+    Pose pose;
+    double g;
+    std::size_t parent;
+    int steering;
+    double distance;
+    double motion_cost = 0.0;
+    double squared_error_integral = 0.0;
+};
 struct QueueItem {
     double f; std::size_t node;
     bool operator>(const QueueItem& o) const { return f > o.f; }
 };
 
+struct PreviousPathCost {
+    const std::vector<PathPoint>& path;
+    double start_s = 0.0;
+    double length = 0.0;
+    double weight = 0.0;
+
+    PreviousPathCost(const std::vector<PathPoint>& previous_path, Pose start, const Config& cfg)
+        : path(previous_path), weight(cfg.previous_path_weight) {
+        if (weight == 0.0 || cfg.previous_path_horizon_m == 0.0 || !path_geometry::validPath(path)) return;
+        const auto projection = path_geometry::project(path, start);
+        if (projection.ambiguous || projection.distance > StabilityConfig{}.max_projection_distance_m) return;
+        start_s = projection.s;
+        length = std::min(cfg.previous_path_horizon_m, path.back().arc_length - start_s);
+    }
+
+    double squaredError(Pose start, double curvature, double distance, double primitive_length) const {
+        const double covered = std::min(primitive_length, length - distance);
+        if (covered <= 0.0) return 0.0;
+        // Integrate the squared XY error at midpoints, including on a clipped primitive.
+        const int count = static_cast<int>(std::clamp(std::ceil(covered / 0.25), 1.0, 32.0));
+        const double step = covered / count;
+        double sum = 0.0;
+        for (int i = 0; i < count; ++i) {
+            const double offset = (i + 0.5) * step;
+            const Pose candidate = integrate(start, curvature, offset);
+            const Pose reference = path_geometry::interpolate(path, start_s + distance + offset);
+            const double dx = candidate.x - reference.x, dy = candidate.y - reference.y;
+            sum += (dx * dx + dy * dy) * step;
+        }
+        return sum;
+    }
+
+    double penalty(double squared_error_integral, double compared_length) const {
+        return compared_length > 0.0 ? weight * std::sqrt(squared_error_integral / compared_length) : 0.0;
+    }
+};
+
 bool valid(const OccupancyGrid& g, Pose start, Pose goal, const Config& c) {
-    const std::array<double, 15> nums = {g.resolution, g.origin_x, g.origin_y, c.wheelbase,
+    const std::array<double, 17> nums = {g.resolution, g.origin_x, g.origin_y, c.wheelbase,
         c.max_steering, c.front_extent, c.rear_extent, c.half_width, c.safety_margin,
-        c.primitive_length, c.goal_tolerance, c.goal_yaw_tolerance, c.steering_penalty, c.steering_change_penalty, c.min_turn_radius};
+        c.primitive_length, c.goal_tolerance, c.goal_yaw_tolerance, c.steering_penalty, c.steering_change_penalty,
+        c.min_turn_radius, c.previous_path_horizon_m, c.previous_path_weight};
     for (double v : nums) if (!std::isfinite(v)) return false;
     if (!finitePose(start) || !finitePose(goal) || g.width == 0 || g.height == 0 ||
         g.width > std::numeric_limits<std::size_t>::max() / g.height ||
@@ -99,6 +153,7 @@ bool valid(const OccupancyGrid& g, Pose start, Pose goal, const Config& c) {
         c.front_extent <= 0 || c.rear_extent < 0 || c.half_width <= 0 || c.safety_margin < 0 ||
         c.primitive_length <= 0 || c.goal_tolerance < 0 || c.goal_yaw_tolerance < 0 ||
         c.goal_yaw_tolerance > pi || c.steering_penalty < 0 || c.steering_change_penalty < 0 ||
+        c.previous_path_horizon_m < 0 || c.previous_path_weight < 0 ||
         c.heading_bins < 4 || c.heading_bins > 10000 || c.max_expansions <= 0 ||
         c.occupied_threshold < 1 || c.occupied_threshold > 100) return false;
     // Bound numerical work and guard conversions to integral sample counts.
@@ -112,18 +167,21 @@ bool valid(const OccupancyGrid& g, Pose start, Pose goal, const Config& c) {
 }  // namespace
 
 static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg,
-                       double horizon) {
+                       double horizon, const std::vector<PathPoint>& previous_path) {
     Result result;
     if (!valid(grid, start, goal, cfg)) { result.reason = "invalid grid, pose, or configuration"; return result; }
     start.yaw = angle(start.yaw); goal.yaw = angle(goal.yaw);
     if (!footprintFree(grid, cfg, start)) { result.reason = "start footprint blocked or outside grid"; return result; }
+    const PreviousPathCost reference(previous_path, start, cfg);
     const double steering_limit = std::min(cfg.max_steering, std::atan(cfg.wheelbase / cfg.min_turn_radius));
     const std::array<double, 5> steers = {-steering_limit, -steering_limit / 2.0, 0.0,
                                            steering_limit / 2.0, steering_limit};
-    const auto keyFor = [&](Pose p, int steer) {
+    // The reference position also depends on distance traveled within the window.
+    const auto keyFor = [&](Pose p, int steer, double distance) {
         int heading = static_cast<int>(std::floor((angle(p.yaw) + pi) * cfg.heading_bins / two_pi + 0.5)) % cfg.heading_bins;
         return Key{static_cast<std::size_t>(std::floor((p.x - grid.origin_x) / grid.resolution)),
-                   static_cast<std::size_t>(std::floor((p.y - grid.origin_y) / grid.resolution)), heading, steer};
+                   static_cast<std::size_t>(std::floor((p.y - grid.origin_y) / grid.resolution)), heading, steer,
+                   std::min(distance, reference.length)};
     };
     const auto heuristic = [&](Pose p) { return std::max(0.0, std::hypot(p.x - goal.x, p.y - goal.y) - cfg.goal_tolerance); };
     const auto reached = [&](Pose p) { return std::hypot(p.x - goal.x, p.y - goal.y) <= cfg.goal_tolerance &&
@@ -146,13 +204,13 @@ static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const C
     std::vector<Node> nodes;
     nodes.push_back({start, 0.0, 0, 2, 0.0});
     std::unordered_map<Key, std::size_t, Hash> best;
-    best[keyFor(start, 2)] = 0;
+    best[keyFor(start, 2, 0.0)] = 0;
     std::priority_queue<QueueItem, std::vector<QueueItem>, std::greater<QueueItem>> open;
     open.push({heuristic(start), 0});
     while (!open.empty() && result.expanded < cfg.max_expansions) {
         const auto item = open.top(); open.pop();
         const Node node = nodes[item.node];
-        auto known = best.find(keyFor(node.pose, node.steering));
+        auto known = best.find(keyFor(node.pose, node.steering, node.distance));
         if (known == best.end() || known->second != item.node) continue;
         ++result.expanded;
         if (reached(node.pose) || localReached(node.pose, node.distance)) {
@@ -173,7 +231,15 @@ static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const C
                     value += change * change + 0.05 * deviation * deviation;
                     previous = u[i];
                 }
-                return value;
+                Pose pose = start;
+                double squared_error = 0.0, distance = 0.0;
+                for (std::size_t i = 0; i < u.size() && distance < reference.length; ++i) {
+                    const double curvature = std::tan(u[i]) / cfg.wheelbase;
+                    squared_error += reference.squaredError(pose, curvature, distance, cfg.primitive_length);
+                    pose = integrate(pose, curvature, cfg.primitive_length);
+                    distance += cfg.primitive_length;
+                }
+                return value + reference.penalty(squared_error, std::min(distance, reference.length));
             };
             const auto evaluate = [&](const std::vector<double>& u, std::vector<PathPoint>* output) {
                 Pose p = start;
@@ -247,13 +313,24 @@ static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const C
             }
             if (!free) continue;
             Pose next = integrate(node.pose, curve, cfg.primitive_length);
-            const Key key = keyFor(next, si);
-            const double cost = node.g + cfg.primitive_length + cfg.steering_penalty * std::abs(steer) * cfg.primitive_length +
-                                cfg.steering_change_penalty * std::abs(steer - steers[node.steering]);
+            const double distance = node.distance + cfg.primitive_length;
+            const Key key = keyFor(next, si, distance);
+            const double motion_cost = node.motion_cost + cfg.primitive_length +
+                cfg.steering_penalty * std::abs(steer) * cfg.primitive_length +
+                cfg.steering_change_penalty * std::abs(steer - steers[node.steering]);
+            const double squared_error = node.squared_error_integral +
+                reference.squaredError(node.pose, curve, node.distance, cfg.primitive_length);
+            // While expanding, normalizing by the full window gives a lower bound.
+            // A terminal path that ends inside the window uses its actual overlap.
+            double compared_length = reference.length;
+            if (distance < compared_length && (reached(next) || localReached(next, distance)))
+                compared_length = distance;
+            const double cost = motion_cost + reference.penalty(squared_error, compared_length);
+            if (!std::isfinite(cost)) continue;
             auto it = best.find(key);
             if (it != best.end() && cost >= nodes[it->second].g) continue;
             const std::size_t id = nodes.size();
-            nodes.push_back({next, cost, item.node, si, node.distance + cfg.primitive_length});
+            nodes.push_back({next, cost, item.node, si, distance, motion_cost, squared_error});
             best[key] = id;
             open.push({cost + heuristic(next), id});
         }
@@ -262,18 +339,20 @@ static Result planImpl(const OccupancyGrid& grid, Pose start, Pose goal, const C
     return result;
 }
 
-Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg) {
-    return planImpl(grid, start, goal, cfg, 0.0);
+Result plan(const OccupancyGrid& grid, Pose start, Pose goal, const Config& cfg,
+            const std::vector<PathPoint>& previous_path) {
+    return planImpl(grid, start, goal, cfg, 0.0, previous_path);
 }
 
 DestinationResult planToDestination(const OccupancyGrid& grid, Pose start, Pose destination,
-                                    double horizon_m, const Config& cfg) {
+                                    double horizon_m, const Config& cfg,
+                                    const std::vector<PathPoint>& previous_path) {
     DestinationResult out;
     if (!std::isfinite(horizon_m) || horizon_m <= 0.0) {
         out.path.reason = "invalid local planning horizon";
         return out;
     }
-    out.path = planImpl(grid, start, destination, cfg, horizon_m);
+    out.path = planImpl(grid, start, destination, cfg, horizon_m, previous_path);
     if (!out.path.success) return out;
     const bool at_destination = std::hypot(start.x - destination.x, start.y - destination.y) <= cfg.goal_tolerance &&
         (!cfg.require_goal_yaw || std::abs(angle(start.yaw - destination.yaw)) <= cfg.goal_yaw_tolerance);
