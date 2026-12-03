@@ -177,6 +177,12 @@ SSH password prompt when no key is available, then reuses that authenticated
 connection for the five windows. SSH keys or `ssh-agent` are still recommended.
 The private config is kept outside the checkout; do not add a password to it.
 
+After the Path-Creation integration branch is deployed and `mila_object_grid`
+is built on the 5070, set `ENABLE_OBJECT_GRID="true"` in the launcher config.
+The launcher will then open a sixth remote SSH window for the live
+Path-Creation object-grid ROS node. The optional browser process for its image
+still runs separately on port 8766.
+
 #### Optional: lane-overlay browser mode
 
 The standard viewer is the cone-box mode. The existing lane prototype can also

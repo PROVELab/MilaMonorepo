@@ -99,6 +99,7 @@ done
 : "${PIXI_MANIFEST:=$REMOTE_HOME/mila-ros-env/pixi.toml}"
 : "${REMOTE_FUSION_EXECUTABLE:=$REMOTE_HOME/mila-fusion-build/mila_ros}"
 : "${REMOTE_LANE_DIR:=$REMOTE_HOME/MilaMonorepo/autonomous_drive_stack/lane_detection}"
+: "${REMOTE_OBJECT_GRID_EXECUTABLE:=$REMOTE_HOME/mila-fusion-build/mila_object_grid}"
 
 : "${PIXI_COMMAND:=pixi}"
 : "${VIEWER_PORT:=8765}"
@@ -108,6 +109,7 @@ done
 : "${LANE_MODEL_CHECKPOINT:=$REMOTE_HOME/clrernet_pt/clrernet_culane_dla34_ema.pth}"
 : "${LANE_MODEL_CONF:=0.15}"
 : "${LANE_RATE_HZ:=10.0}"
+: "${ENABLE_OBJECT_GRID:=false}"
 : "${SSH_IDENTITY_FILE:=}"
 : "${SSH_EXTRA_OPTIONS:=}"
 : "${SSH_REUSE_CONNECTION:=true}"
@@ -117,6 +119,11 @@ done
 case "$VIEWER_MODE" in
     cones|lanes) ;;
     *) die 'VIEWER_MODE must be either "cones" or "lanes"' ;;
+esac
+
+case "$ENABLE_OBJECT_GRID" in
+    true|false) ;;
+    *) die 'ENABLE_OBJECT_GRID must be either "true" or "false"' ;;
 esac
 
 quote() {
@@ -262,6 +269,17 @@ $pixi python three_camera_viewer.py --ros-args \\
 EOF
             fi
             ;;
+        object-grid)
+            cat <<EOF
+$env
+if [[ ! -x $(quote "$REMOTE_OBJECT_GRID_EXECUTABLE") ]]; then
+    echo "Object-grid executable is missing: $REMOTE_OBJECT_GRID_EXECUTABLE" >&2
+    echo 'Pull the integration branch on the 5070 and build target mila_object_grid first.' >&2
+    exit 1
+fi
+$pixi $(quote "$REMOTE_OBJECT_GRID_EXECUTABLE")
+EOF
+            ;;
         inspect)
             cat <<EOF
 $env
@@ -291,6 +309,7 @@ session_title() {
             fi
             ;;
         inspect) echo '5 — Topic inspection' ;;
+        object-grid) echo '6 — Path-Creation object grid' ;;
     esac
 }
 
@@ -317,6 +336,9 @@ if [[ -n "$SESSION" ]]; then
 fi
 
 SESSIONS=(isaac detector fusion viewer inspect)
+if [[ "$ENABLE_OBJECT_GRID" == true ]]; then
+    SESSIONS+=(object-grid)
+fi
 if [[ "$MODE" == list ]]; then
     for item in "${SESSIONS[@]}"; do
         session_title "$item"
@@ -358,7 +380,10 @@ for item in "${SESSIONS[@]}"; do
     spawn_terminal "$item"
 done
 
-printf 'Opened five terminals for %s.\n' "$REMOTE_HOST"
+printf 'Opened %s terminals for %s.\n' "${#SESSIONS[@]}" "$REMOTE_HOST"
 printf 'Isaac WebRTC: %s:%s (media port %s)\n' \
     "$REMOTE_HOST" "$ISAAC_SIGNAL_PORT" "$ISAAC_STREAM_PORT"
 printf 'Camera viewer: http://%s:%s\n' "$REMOTE_HOST" "$VIEWER_PORT"
+if [[ "$ENABLE_OBJECT_GRID" == true ]]; then
+    printf 'Object-grid viewer (start separately): http://%s:8766\n' "$REMOTE_HOST"
+fi

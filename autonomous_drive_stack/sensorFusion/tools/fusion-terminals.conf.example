@@ -36,6 +36,12 @@ PIXI_COMMAND="pixi"
 REMOTE_FUSION_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_ros"
 DETECTOR_WEIGHTS="cone_v11m.pt"
 
+# Set true after this integration branch has been pulled and mila_object_grid
+# has been built on the 5070. The main launcher then opens a sixth SSH window
+# that runs the ROS object-grid node beside fusion.
+ENABLE_OBJECT_GRID="false"
+REMOTE_OBJECT_GRID_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_object_grid"
+
 # Viewer mode: "cones" (default) overlays YOLO boxes; "lanes" starts the
 # existing front-camera CLRerNet node and shows its debug image in the browser.
 # Lane mode does not yet feed lane output into mila_ros fusion.
@@ -51,8 +57,8 @@ LANE_RATE_HZ="10.0"
 ROS_DOMAIN_ID="0"
 RMW_IMPLEMENTATION="rmw_fastrtps_cpp"
 
-# Isaac Sim WebRTC ports, plus the browser viewer port. These are displayed
-# after launch; the simulator command itself uses the first two values.
+# Isaac Sim WebRTC ports, plus the camera browser viewer port. These are
+# displayed after launch; the simulator command itself uses the first two.
 ISAAC_SIGNAL_PORT="47000"
 ISAAC_STREAM_PORT="47001"
 VIEWER_PORT="8765"
