@@ -1,0 +1,20 @@
+ .../networking/ros2_tcp_bridge.py | 396 [32m+++[m[31m------[m
+ .../accuracy_benchmark.py         |   2 [32m+[m[31m-[m
+ .../perception/detector_node.py   |   6 [32m+[m[31m-[m
+ .../launch_perception.py          |   2 [32m+[m[31m-[m
+ .../three_camera_viewer.py        |   4 [32m+[m[31m-[m
+ .../isaac_sim/Deafult_lighting.py |  10 [31m-[m
+ .../Ground_truth_script.py        | 440 [32m++++[m[31m------[m
+ ...ound_truth_script.py.bak_dedup | 358 [31m--------[m
+ .../isaac_stage/benchmarking.usd  |   3 [31m-[m
+ .../benchmarking_temp.usd         |   4 [32m+[m[31m-[m
+ .../launch_benchmark.sh           |   8 [32m+[m
+ .../launch_perception.sh          |   8 [32m+[m
+ .../jetson_agx/launch_receiver.sh |   7 [32m+[m
+ deployment/launch_jetson.sh       |  73 [31m--[m
+ deployment/launch_simulation.sh   |  87 [31m--[m
+ .../rtx5070/launch_isaac.sh       |  15 [32m+[m
+ .../rtx5070/launch_sender.sh      |   9 [32m+[m
+ ros2_tcp_bridge.py.bak_jpeg       | 128 [31m---[m
+ ros2_tcp_bridge.py.bak_sync       | 162 [31m----[m
+ 19 files changed, 319 insertions(+), 1403 deletions(-)

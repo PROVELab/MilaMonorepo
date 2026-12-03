@@ -49,3 +49,5 @@ Open the printed URL in a browser (e.g. `http://192.168.100.2:8765`). You'll see
 ## Ports
 
 - `8765` — web viewer. Binds to `0.0.0.0`, so reachable from any machine on your network.
+
+
