@@ -5,7 +5,7 @@ launch_perception.py
 Starts the full perception stack and prints the web-viewer URL.
 
 Runs two ROS2 nodes as subprocesses:
-  - detector_node.py       (YOLOv8 per-camera object detection)
+  - detector_node.py       (cone_v11 per-camera object detection)
   - three_camera_viewer.py (web viewer on :8765 with YOLO boxes overlaid)
 
 Run this AFTER opening Prove_sim.usd in Isaac Sim and pressing Play ▶.
