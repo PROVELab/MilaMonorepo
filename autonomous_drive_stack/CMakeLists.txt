@@ -15,6 +15,8 @@ set(SENSOR_HOSTNAME "169.254.201.112")
 
 include(CTest)
 add_subdirectory(pathCreation)
+# GPS/RTK + IMU error-state EKF localization.
+add_subdirectory(localization)
 
 # Suppress GCC 15/16's strict template body checking on spdlog
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION
@@ -28,7 +30,6 @@ option(MILA_BUILD_OUSTER "Build Ouster driver and sensor configuration executabl
 if(MILA_BUILD_OUSTER)
     add_subdirectory(thirdparty/ouster-sdk)
 endif()
-
 find_package(Eigen3 CONFIG REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
