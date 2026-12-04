@@ -24,11 +24,17 @@ the incoming frame, and publishes:
   background with blue object footprints for easy visual inspection.
 
 Fusion can publish zero dimensions when it has too few LiDAR points to estimate
-an object's extent. The adapter clamps every finite box dimension to
+an object's extent. The adapter clamps every finite cone/ordinary box dimension to
 `minimum_object_dimension` (default `1.0` metre) before rasterizing it. This is
 a conservative visualization/safety placeholder, not an object-size estimate.
 Malformed positions, headers, or timestamps are discarded rather than causing
 the complete frame to fail.
+
+When the lane node is running, `mila_ros` samples raw lane pixels into small
+2-D boxes and associates them to the same calibrated LiDAR projection used for
+cones. It labels the resulting shared-frame detections `lane_point`; the grid
+keeps those at `lane_object_dimension` (default `0.25` m) so each detected line
+appears as a row of compact occupied cells rather than inflated 1 m boxes.
 
 Build the main stack on the simulator host after installing `ros-jazzy-nav-msgs`
 in the Pixi environment, then run the node in a new ROS terminal:
@@ -46,6 +52,7 @@ geometry or the minimum footprint when needed:
 pixi run --manifest-path ~/mila-ros-env/pixi.toml \
   ~/mila-fusion-build/mila_object_grid --ros-args \
   -p minimum_object_dimension:=1.0 \
+  -p lane_object_dimension:=0.25 \
   -p resolution:=0.25 -p grid_width:=120 -p grid_height:=80 \
   -p origin_x:=-20.0 -p origin_y:=-10.0
 ```
@@ -59,7 +66,10 @@ pixi run --manifest-path ~/mila-ros-env/pixi.toml python object_grid_viewer.py
 
 Open `http://TAILSCALE_IP:8766` on the laptop. This grid contains only the
 latest fused-object footprints; it does not yet establish road boundaries,
-unknown space, vehicle pose, a destination, or a planned path.
+unknown space, vehicle pose, a destination, or a planned path. The canvas
+viewer keeps only the latest `OccupancyGrid` state in memory and updates the
+browser directly; unlike `planner_visualizer`, it does not generate or replay
+an HTML file of test scenarios.
 
 ## Build and try it
 

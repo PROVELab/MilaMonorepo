@@ -183,13 +183,30 @@ The launcher will then open a sixth remote SSH window for the live
 Path-Creation object-grid ROS node. The optional browser process for its image
 still runs separately on port 8766.
 
+For repeated private `rsync`-then-rebuild iterations, copy
+`tools/rebuild_5070.sh` to the 5070 and run `bash rebuild_5070.sh` there. It
+reconfigures `~/mila-fusion-build` with the remote Pixi manifest and rebuilds
+`mila_ros` plus `mila_object_grid`; it does not run Git commands or synchronize
+files. Set `MILA_RUN_TESTS=1` to run CTest afterward.
+
 #### Optional: lane-overlay browser mode
 
 The standard viewer is the cone-box mode. The existing lane prototype can also
-run on the current scene's front camera without changing its source code. This
-mode shows the node's debug image in the same browser viewer, so the viewer can
-show either cone boxes or lane overlays at a time, not both. It does not add
-lanes to `mila_ros` fusion.
+run on the current scene's front camera without changing its source code. Lane
+mode replaces the front image with the lane node's debug image while preserving
+its source timestamp, so the existing browser viewer overlays both lane lines
+and timestamp-matched YOLO cone boxes. Raw lane pixels are additionally sampled
+into small 2-D boxes and passed to `mila_ros`; it associates them with the
+projected LiDAR cloud using the same calibrated `Front_camera`-to-`Ouster`
+projection used for cone boxes. The resulting `lane_point` objects and cones
+therefore share `/fusion/detections` and appear together in the object grid.
+
+This requires both the **detector** session (cones) and the **viewer** session
+(which starts the lane node) to be running alongside **fusion** and the
+optional **object-grid** session. The raw magenta pixels remain model output;
+only samples with a nearby, time-matched LiDAR return become grid objects.
+Default lane samples are 0.25 m square and are independent from the 1 m
+minimum used for uncertain cone dimensions.
 
 On the remote GPU once, install the external CLRerNet source and checkpoint:
 

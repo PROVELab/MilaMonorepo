@@ -24,7 +24,11 @@ private:
         std::string detection_frame;
         RigidTransform extrinsics;
         vision_msgs::msg::Detection2DArray::ConstSharedPtr detections;
+        // Samples along each raw lane polyline. They use this camera's exact
+        // same calibrated LiDAR-to-image projection as regular detector boxes.
+        vision_msgs::msg::Detection2DArray::ConstSharedPtr lane_detections;
         rclcpp::Subscription<vision_msgs::msg::Detection2DArray>::SharedPtr subscription;
+        rclcpp::Subscription<vision_msgs::msg::Detection2DArray>::SharedPtr lane_subscription;
         rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr camera_info;
     };
 
@@ -34,6 +38,7 @@ private:
     double max_time_difference_;
     AssociationOptions association_options_;
     std::string lidar_frame_;
+    double lane_object_dimension_;
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr point_cloud_;
     rclcpp::Publisher<vision_msgs::msg::Detection3DArray>::SharedPtr fusion_publisher_;
 };

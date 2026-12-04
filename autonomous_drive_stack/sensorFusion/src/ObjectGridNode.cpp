@@ -53,8 +53,10 @@ public:
         grid_.origin_x = declare_parameter<double>("origin_x", -20.0);
         grid_.origin_y = declare_parameter<double>("origin_y", -10.0);
         minimum_dimension_ = declare_parameter<double>("minimum_object_dimension", 1.0);
+        lane_dimension_ = declare_parameter<double>("lane_object_dimension", 0.25);
         if (!finite(grid_.resolution) || grid_.resolution <= 0 || !finite(grid_.origin_x) ||
-            !finite(grid_.origin_y) || !finite(minimum_dimension_) || minimum_dimension_ <= 0) {
+            !finite(grid_.origin_y) || !finite(minimum_dimension_) || minimum_dimension_ <= 0 ||
+            !finite(lane_dimension_) || lane_dimension_ <= 0) {
             throw std::invalid_argument("grid geometry and minimum_object_dimension must be finite and positive");
         }
         grid_.cells.assign(grid_.width * grid_.height, 0); // Known free, until an object overlays it.
@@ -102,10 +104,13 @@ private:
                 box.orientation = {0.0, 0.0, 0.0, 1.0};
             }
 
-            auto clamp = [this, &clamped](double& dimension) {
+            const bool is_lane = std::any_of(box.hypotheses.begin(), box.hypotheses.end(),
+                [](const auto& hypothesis) { return hypothesis.class_id == "lane_point"; });
+            const double minimum_dimension = is_lane ? lane_dimension_ : minimum_dimension_;
+            auto clamp = [minimum_dimension, &clamped](double& dimension) {
                 if (!finite(dimension)) return false;
-                if (dimension < minimum_dimension_) {
-                    dimension = minimum_dimension_;
+                if (dimension < minimum_dimension) {
+                    dimension = minimum_dimension;
                     ++clamped;
                 }
                 return true;
@@ -132,9 +137,14 @@ private:
         }
 
         publishGrid(result.grid, message.header);
+        const auto lane_count = std::count_if(detections.detections.begin(), detections.detections.end(),
+            [](const auto& box) {
+                return std::any_of(box.hypotheses.begin(), box.hypotheses.end(),
+                    [](const auto& hypothesis) { return hypothesis.class_id == "lane_point"; });
+            });
         RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 3000,
-            "Object grid: %zu objects (%zu dimensions clamped, %zu objects discarded)",
-            detections.detections.size(), clamped, discarded);
+            "Object grid: %zu objects (%zu lane samples, %zu dimensions clamped, %zu objects discarded)",
+            detections.detections.size(), lane_count, clamped, discarded);
     }
 
     void publishGrid(const OccupancyGrid& grid, const std_msgs::msg::Header& header) {
@@ -179,6 +189,7 @@ private:
 
     OccupancyGrid grid_;
     double minimum_dimension_ = 1.0;
+    double lane_dimension_ = 0.25;
     rclcpp::Subscription<vision_msgs::msg::Detection3DArray>::SharedPtr subscription_;
     rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr grid_publisher_;
     rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr image_publisher_;

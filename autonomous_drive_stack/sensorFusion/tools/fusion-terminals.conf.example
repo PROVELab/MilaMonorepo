@@ -44,7 +44,8 @@ REMOTE_OBJECT_GRID_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_object_grid
 
 # Viewer mode: "cones" (default) overlays YOLO boxes; "lanes" starts the
 # existing front-camera CLRerNet node and shows its debug image in the browser.
-# Lane mode does not yet feed lane output into mila_ros fusion.
+# Lane mode publishes raw lane samples to mila_ros. Fusion associates them with
+# the calibrated front-camera/Ouster cloud exactly as it does cone boxes.
 VIEWER_MODE="cones"
 REMOTE_LANE_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/lane_detection"
 LANE_BACKEND="clrernet_pt"

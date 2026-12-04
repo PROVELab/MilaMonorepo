@@ -35,6 +35,10 @@ RosFusionNode::RosFusionNode(const rclcpp::NodeOptions& options)
         throw std::invalid_argument("dimension_depth_tolerance must be finite and nonnegative; min_dimension_points must be >= 3");
     }
     association_options_.min_dimension_points = static_cast<std::size_t>(min_points);
+    lane_object_dimension_ = declare_parameter<double>("lane_object_dimension", 0.25);
+    if (!std::isfinite(lane_object_dimension_) || lane_object_dimension_ <= 0) {
+        throw std::invalid_argument("lane_object_dimension must be finite and positive");
+    }
     fusion_publisher_ = create_publisher<vision_msgs::msg::Detection3DArray>(output_topic, 10);
 
     const std::array<std::string, 3> names{"front", "left", "right"};
@@ -59,6 +63,21 @@ RosFusionNode::RosFusionNode(const rclcpp::NodeOptions& options)
                 }
                 cameras_[i].detections = std::move(message);
             });
+        if (i == 0) {
+            const auto lane_topic = declare_parameter<std::string>(
+                name + ".lane_detections_topic", "/front/lane_clr/detections");
+            camera.lane_subscription = create_subscription<vision_msgs::msg::Detection2DArray>(
+                lane_topic, rclcpp::SensorDataQoS(),
+                [this, i](vision_msgs::msg::Detection2DArray::ConstSharedPtr message) {
+                    if (message->header.frame_id != cameras_[i].detection_frame) {
+                        RCLCPP_WARN(get_logger(), "Lane detection frame '%s' does not match calibrated frame '%s'",
+                            message->header.frame_id.c_str(), cameras_[i].detection_frame.c_str());
+                        cameras_[i].lane_detections.reset();
+                        return;
+                    }
+                    cameras_[i].lane_detections = std::move(message);
+                });
+        }
         camera.camera_info = create_subscription<sensor_msgs::msg::CameraInfo>(
             info_topic, rclcpp::SensorDataQoS(),
             [this, i](const sensor_msgs::msg::CameraInfo& message) {
@@ -123,38 +142,56 @@ void RosFusionNode::onPointCloud(const sensor_msgs::msg::PointCloud2& cloud) {
     vision_msgs::msg::Detection3DArray output;
     output.header = cloud.header;
     for (const auto& camera : cameras_) {
-        if (!camera.calibrated || !camera.detections || std::abs(stampSeconds(cloud.header.stamp) -
-                stampSeconds(camera.detections->header.stamp)) > max_time_difference_) {
+        if (!camera.calibrated) {
+            continue;
+        }
+        const std::array<vision_msgs::msg::Detection2DArray::ConstSharedPtr, 2> sources{
+            camera.detections, camera.lane_detections};
+        if (!sources[0] && !sources[1]) {
             continue;
         }
         const auto projected = projectCloud(points, camera.intrinsics, camera.extrinsics);
-        for (const auto& detection : camera.detections->detections) {
-            if (detection.results.empty()) continue;
-            Detection2D box{};
-            box.xmin = detection.bbox.center.position.x - detection.bbox.size_x / 2;
-            box.xmax = detection.bbox.center.position.x + detection.bbox.size_x / 2;
-            box.ymin = detection.bbox.center.position.y - detection.bbox.size_y / 2;
-            box.ymax = detection.bbox.center.position.y + detection.bbox.size_y / 2;
-            const auto association = associateDetection(box, projected, association_options_);
-            if (!association) continue;
+        for (const auto& source : sources) {
+            if (!source || std::abs(stampSeconds(cloud.header.stamp) -
+                    stampSeconds(source->header.stamp)) > max_time_difference_) {
+                continue;
+            }
+            for (const auto& detection : source->detections) {
+                if (detection.results.empty()) continue;
+                Detection2D box{};
+                box.xmin = detection.bbox.center.position.x - detection.bbox.size_x / 2;
+                box.xmax = detection.bbox.center.position.x + detection.bbox.size_x / 2;
+                box.ymin = detection.bbox.center.position.y - detection.bbox.size_y / 2;
+                box.ymax = detection.bbox.center.position.y + detection.bbox.size_y / 2;
+                const auto association = associateDetection(box, projected, association_options_);
+                if (!association) continue;
 
-            vision_msgs::msg::Detection3D fused;
-            fused.header = cloud.header;
-            fused.bbox.center.position.x = association->position.x;
-            fused.bbox.center.position.y = association->position.y;
-            fused.bbox.center.position.z = association->position.z;
-            fused.bbox.center.orientation.w = 1.0;
-            if (association->bounds) {
-                fused.bbox.size.x = association->bounds->size.x;
-                fused.bbox.size.y = association->bounds->size.y;
-                fused.bbox.size.z = association->bounds->size.z;
+                vision_msgs::msg::Detection3D fused;
+                fused.header = cloud.header;
+                fused.bbox.center.position.x = association->position.x;
+                fused.bbox.center.position.y = association->position.y;
+                fused.bbox.center.position.z = association->position.z;
+                fused.bbox.center.orientation.w = 1.0;
+                const bool is_lane = std::any_of(detection.results.begin(), detection.results.end(),
+                    [](const auto& result) { return result.hypothesis.class_id == "lane_point"; });
+                if (is_lane) {
+                    // Sparse LiDAR does not provide a useful physical lane width.
+                    // Keep each associated lane point as a small obstacle sample.
+                    fused.bbox.size.x = lane_object_dimension_;
+                    fused.bbox.size.y = lane_object_dimension_;
+                    fused.bbox.size.z = lane_object_dimension_;
+                } else if (association->bounds) {
+                    fused.bbox.size.x = association->bounds->size.x;
+                    fused.bbox.size.y = association->bounds->size.y;
+                    fused.bbox.size.z = association->bounds->size.z;
+                }
+                // Insufficient points: retain the seed position and zero (unknown) size.
+                fused.results = detection.results;
+                for (auto& result : fused.results) {
+                    result.pose.pose = fused.bbox.center;
+                }
+                output.detections.push_back(std::move(fused));
             }
-            // Insufficient points: retain the seed position and zero (unknown) size.
-            fused.results = detection.results;
-            for (auto& result : fused.results) {
-                result.pose.pose = fused.bbox.center;
-            }
-            output.detections.push_back(std::move(fused));
         }
     }
     // Empty arrays clear the previous frame; this stream contains no persistent tracks.

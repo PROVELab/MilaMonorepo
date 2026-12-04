@@ -109,6 +109,9 @@ done
 : "${LANE_MODEL_CHECKPOINT:=$REMOTE_HOME/clrernet_pt/clrernet_culane_dla34_ema.pth}"
 : "${LANE_MODEL_CONF:=0.15}"
 : "${LANE_RATE_HZ:=10.0}"
+: "${LANE_FUSION_POINTS_PER_LANE:=30}"
+: "${LANE_FUSION_POINT_BOX_PIXELS:=12.0}"
+: "${LANE_OBJECT_DIMENSION:=0.25}"
 : "${ENABLE_OBJECT_GRID:=false}"
 : "${SSH_IDENTITY_FILE:=}"
 : "${SSH_EXTRA_OPTIONS:=}"
@@ -217,7 +220,8 @@ EOF
         fusion)
             cat <<EOF
 $env
-$pixi $(quote "$REMOTE_FUSION_EXECUTABLE")
+$pixi $(quote "$REMOTE_FUSION_EXECUTABLE") --ros-args \\
+  -p lane_object_dimension:=$(quote "$LANE_OBJECT_DIMENSION")
 EOF
             ;;
         viewer)
@@ -249,7 +253,9 @@ $pixi python lane_clr_node_v5.py --ros-args \\
   -p rate_hz:=$(quote "$LANE_RATE_HZ") \\
   -p model.src:=$(quote "$LANE_MODEL_SRC") \\
   -p model.checkpoint:=$(quote "$LANE_MODEL_CHECKPOINT") \\
-  -p model.conf:=$(quote "$LANE_MODEL_CONF") &
+  -p model.conf:=$(quote "$LANE_MODEL_CONF") \\
+  -p fusion.points_per_lane:=$(quote "$LANE_FUSION_POINTS_PER_LANE") \\
+  -p fusion.point_box_pixels:=$(quote "$LANE_FUSION_POINT_BOX_PIXELS") &
 lane_pid=\$!
 sleep 3
 if ! kill -0 "\$lane_pid" 2>/dev/null; then
@@ -264,7 +270,6 @@ trap cleanup_lane EXIT INT TERM
 cd $(quote "$REMOTE_PERCEPTION_DIR") || exit
 echo 'Lane-overlay viewer: magenta = raw model lane pixels; metric lane colours are uncalibrated.'
 $pixi python three_camera_viewer.py --ros-args \\
-  -p require_detections:=false \\
   -r /camera/front/image_raw:=/front/lane_clr/debug
 EOF
             fi
@@ -277,7 +282,8 @@ if [[ ! -x $(quote "$REMOTE_OBJECT_GRID_EXECUTABLE") ]]; then
     echo 'Pull the integration branch on the 5070 and build target mila_object_grid first.' >&2
     exit 1
 fi
-$pixi $(quote "$REMOTE_OBJECT_GRID_EXECUTABLE")
+$pixi $(quote "$REMOTE_OBJECT_GRID_EXECUTABLE") --ros-args \\
+  -p lane_object_dimension:=$(quote "$LANE_OBJECT_DIMENSION")
 EOF
             ;;
         inspect)

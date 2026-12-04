@@ -40,6 +40,7 @@ try:                                   # ROS is optional so the maths can be uni
     from sensor_msgs.msg import CameraInfo, Image
     from std_msgs.msg import Float32MultiArray, String
     from visualization_msgs.msg import Marker, MarkerArray
+    from vision_msgs.msg import BoundingBox2D, Detection2D, Detection2DArray, ObjectHypothesisWithPose
     HAVE_ROS = True
 except ImportError:                    # pragma: no cover
     HAVE_ROS = False
@@ -424,6 +425,11 @@ class LaneCLRNode(Node):
         d('debug.draw_raw', True)                  # draw the model's raw lanes even if the geometry rejects them
         d('lines.points_per_lane', 20)             # points per line in lane_clr/lines (20 -> <0.4 px on tight bends)
         d('lines.camera_name', '')                 # label in lane_clr/lines; '' = node namespace (front/left/right)
+        # Raw model pixels are emitted as small 2-D boxes too.  The fusion
+        # node matches each one to the projected LiDAR cloud using the same
+        # front-camera calibration it uses for cones.
+        d('fusion.points_per_lane', 30)
+        d('fusion.point_box_pixels', 12.0)
         for k, v in dict(x=1.0, y=0.0, z=1.0, yaw_deg=0.0, pitch_deg=15.0).items():   # PLACEHOLDER pose
             d(f'camera.{k}', v)
         for k, v in DEFAULTS.items():
@@ -468,7 +474,13 @@ class LaneCLRNode(Node):
         self.state_pub = self.create_publisher(Float32MultiArray, 'lane_clr/state', 10)
         self.dbg_pub = self.create_publisher(Image, 'lane_clr/debug', 1)
         self.lines_pub = self.create_publisher(String, 'lane_clr/lines', 10)   # JSON, schema lane_lines/v1
+        self.fusion_pub = self.create_publisher(Detection2DArray, 'lane_clr/detections', 10)
         self.n_points = int(g('lines.points_per_lane'))
+        self.fusion_points_per_lane = int(g('fusion.points_per_lane'))
+        self.fusion_point_box_pixels = float(g('fusion.point_box_pixels'))
+        if self.fusion_points_per_lane < 2 or not math.isfinite(self.fusion_point_box_pixels) or \
+                self.fusion_point_box_pixels <= 0:
+            raise ValueError('fusion.points_per_lane must be >= 2 and fusion.point_box_pixels must be positive')
         self.cam_name = g('lines.camera_name') or self.get_namespace().strip('/') or 'camera'
         self.source = backend_name
         self.pose = {k: float(g(f'camera.{k}')) for k in ('x', 'y', 'z', 'yaw_deg', 'pitch_deg')}
@@ -526,6 +538,40 @@ class LaneCLRNode(Node):
         self._ms, self._n_lanes, self._n_raw, self._frames = [], 0, 0, 0
 
     # ------------------------------------------------------------------ out --
+    def _raw_lane_detections(self, raw, header):
+        """Turn every model lane into small image-space samples for fusion.
+
+        These are intentionally raw model pixels, not ``GroundCam`` results:
+        GroundCam's temporary base_link pose is not part of the simulator
+        calibration.  ``mila_ros`` instead projects its current Ouster cloud
+        into this exact camera image and associates these boxes just as it
+        already does for cone boxes.  The resulting 3-D positions therefore
+        remain in the Ouster frame shared by all fused detections.
+        """
+        out = Detection2DArray()
+        out.header = header
+        scores = getattr(self.backend, 'scores', None)
+        for lane_index, lane in enumerate(raw):
+            for u, v in resample_polyline(lane, self.fusion_points_per_lane):
+                if not (math.isfinite(float(u)) and math.isfinite(float(v))):
+                    continue
+                detection = Detection2D()
+                detection.header = header
+                bbox = BoundingBox2D()
+                bbox.center.position.x = float(u)
+                bbox.center.position.y = float(v)
+                bbox.center.theta = 0.0
+                bbox.size_x = self.fusion_point_box_pixels
+                bbox.size_y = self.fusion_point_box_pixels
+                detection.bbox = bbox
+                hypothesis = ObjectHypothesisWithPose()
+                hypothesis.hypothesis.class_id = 'lane_point'
+                hypothesis.hypothesis.score = float(scores[lane_index]) if \
+                    scores is not None and lane_index < len(scores) else 1.0
+                detection.results.append(hypothesis)
+                out.detections.append(detection)
+        return out
+
     def _publish(self, r: LaneResult, header, img):
         p = self.pipe.p
         stamp = header.stamp
@@ -578,6 +624,7 @@ class LaneCLRNode(Node):
             self.pipe.last_raw, r, self.cam, getattr(self.backend, 'scores', None), self.n_points,
             self.cam_name, header.frame_id, stamp, (img.shape[1], img.shape[0]), self.pose, self.source))
         self.lines_pub.publish(msg)
+        self.fusion_pub.publish(self._raw_lane_detections(self.pipe.last_raw, header))
 
         if self.dbg_pub.get_subscription_count():
             self.dbg_pub.publish(to_msg(draw_overlay(img, r, self.cam,
