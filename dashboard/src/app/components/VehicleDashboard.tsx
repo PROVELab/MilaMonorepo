@@ -123,6 +123,7 @@ export function VehicleDashboard() {
     }
     return (
       <DriveView
+        navigation={snapshot.navigation}
         driveMode={driveMode}
         motorRpm={snapshot.motorRpm}
         pedalPct={snapshot.pedalPct}
@@ -146,6 +147,7 @@ export function VehicleDashboard() {
     increaseCruiseBy50,
     snapshot.liveTextLogs,
     snapshot.motorRpm,
+    snapshot.navigation,
     snapshot.pedalPct,
     snapshot.brakePct,
     snapshot.sections,
