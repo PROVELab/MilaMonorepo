@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 ISAAC_PATH="${ISAAC_PATH:-/opt/isaacsim}"
 SIM_IP="${SIM_IP:-$(tailscale ip -4)}"
+
 MODE="${1:-local}"
 PERSON="${2:-}"
 
@@ -34,7 +35,9 @@ case "$MODE" in
         ;;
 esac
 
+# Configure ROS 2
 unset ROS_DISCOVERY_SERVER
+
 export ROS_DOMAIN_ID=0
 export ROS_DISTRO=jazzy
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
@@ -51,13 +54,16 @@ export PYTHONPATH="$ROS_PATH/rclpy:${PYTHONPATH:-}"
 
 SENDER_PID=$!
 
+# Stop sender when launcher exits
 trap 'kill "$SENDER_PID" 2>/dev/null || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Launch Isaac Sim
 cd "$ISAAC_PATH"
 
 if [ "$MODE" = "remote" ]; then
+
     ISAAC_STREAM_IP="$(tailscale ip -4)"
 
     echo "Streaming IP: $ISAAC_STREAM_IP"
@@ -69,7 +75,10 @@ if [ "$MODE" = "remote" ]; then
         --/exts/omni.kit.livestream.app/primaryStream/signalPort="$SIGNAL_PORT" \
         --/exts/omni.kit.livestream.app/primaryStream/streamPort="$STREAM_PORT" \
         --enable isaacsim.ros2.bridge
+
 else
+
     ./isaac-sim.sh \
         --enable isaacsim.ros2.bridge
+
 fi
