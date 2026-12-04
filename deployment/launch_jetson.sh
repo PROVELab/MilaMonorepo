@@ -18,19 +18,13 @@ export ROS_DOMAIN_ID=0
 
 # Validate mode
 case "$MODE" in
-    perception|viewer|accuracy|performance)
+    perception|accuracy|performance)
         ;;
     *)
-        echo "Usage: $0 [perception|viewer|accuracy|performance] [seconds]"
+        echo "Usage: $0 [perception|accuracy|performance] [seconds]"
         exit 1
         ;;
 esac
-
-# Standalone viewer
-if [ "$MODE" = "viewer" ]; then
-    source "$YOLO_ENV/bin/activate"
-    exec python autonomous_drive_stack/perception/three_camera_viewer.py
-fi
 
 # Start TCP receiver
 /usr/bin/python3 \
