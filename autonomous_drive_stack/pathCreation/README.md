@@ -71,6 +71,56 @@ viewer keeps only the latest `OccupancyGrid` state in memory and updates the
 browser directly; unlike `planner_visualizer`, it does not generate or replay
 an HTML file of test scenarios.
 
+## Ordered waypoint goals
+
+`mila_waypoint_goal_manager` subscribes to ready localization poses on
+`/localization/pose` and publishes the current absolute waypoint as
+`/path_creation/goal` (`geometry_msgs/PoseStamped`). Waypoints are one flat
+`[x, y, yaw, ...]` array in ENU `map` metres/radians. Once localization is
+within `arrival_radius_m` (default 3 m), it moves to the next waypoint; a
+latched status and completion flag are published on
+`/path_creation/waypoint_status` and `/path_creation/waypoint_status/complete`.
+
+Copy `config/waypoints.example.yaml` to a route-specific file and edit the
+array. Then run on the simulator host:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_waypoint_goal_manager --ros-args \
+  --params-file ~/MilaMonorepo/autonomous_drive_stack/pathCreation/config/waypoints.example.yaml
+```
+
+The waypoint manager deliberately publishes only a goal; it does not plan or
+command the vehicle. `mila_map_goal_to_ouster` performs the required explicit,
+timestamped transform from the absolute `map` goal into the current moving
+`Ouster` frame. It uses the localized body yaw, the body-to-Ouster axis
+rotation, and named LiDAR mounting-offset parameters; it is not a frame-label
+change.
+
+`mila_path_creation_live_planner` then consumes the current object grid and
+`/path_creation/goal_ouster`, plans at each fresh grid update, and publishes
+`nav_msgs/Path` on `/path_creation/path`. Run these on the simulator host:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_map_goal_to_ouster
+
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_path_creation_live_planner
+```
+
+The 8766 object-grid viewer automatically draws the latest valid local plan in
+green and the current transformed goal in bright green. It must be restarted
+once after this update so it subscribes to the new path and goal topics.
+
+The live planner defaults to treating the LiDAR origin as the rear axle and
+uses a body-to-Ouster yaw of π, matching the current Isaac frame convention
+(vehicle forward is approximately `-Ouster X`). Those are useful simulation
+defaults only: set `rear_axle_*_ouster_*` and `lidar_*_body_m` from measured
+mounting calibration before using this on a vehicle. The current grid is also
+only a fused-object diagnostic with gray cells treated as free; it is not a
+complete observed-road/safety map.
+
 ## Build and try it
 
 From the repository root:

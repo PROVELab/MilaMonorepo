@@ -32,8 +32,10 @@ if(MILA_BUILD_OUSTER)
 endif()
 find_package(Eigen3 CONFIG REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 
 add_library(mila_projection
@@ -121,4 +123,38 @@ target_link_libraries(mila_object_grid PRIVATE
     ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS}
     ${vision_msgs_TARGETS}
+)
+
+add_executable(mila_waypoint_goal_manager
+    pathCreation/src/WaypointGoalManager.cpp
+)
+target_compile_features(mila_waypoint_goal_manager PRIVATE cxx_std_23)
+target_link_libraries(mila_waypoint_goal_manager PRIVATE
+    prove_planner
+    rclcpp::rclcpp
+    ${geometry_msgs_TARGETS}
+    ${std_msgs_TARGETS}
+)
+
+add_executable(mila_map_goal_to_ouster
+    pathCreation/src/MapGoalToOusterNode.cpp
+)
+target_compile_features(mila_map_goal_to_ouster PRIVATE cxx_std_23)
+target_link_libraries(mila_map_goal_to_ouster PRIVATE
+    prove_planner
+    rclcpp::rclcpp
+    ${geometry_msgs_TARGETS}
+    ${std_msgs_TARGETS}
+)
+
+add_executable(mila_path_creation_live_planner
+    pathCreation/src/LivePlannerNode.cpp
+)
+target_compile_features(mila_path_creation_live_planner PRIVATE cxx_std_23)
+target_link_libraries(mila_path_creation_live_planner PRIVATE
+    prove_planner
+    rclcpp::rclcpp
+    ${geometry_msgs_TARGETS}
+    ${nav_msgs_TARGETS}
+    ${std_msgs_TARGETS}
 )

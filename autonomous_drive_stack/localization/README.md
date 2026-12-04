@@ -54,3 +54,21 @@ so GPS was made from the sim's ground truth plus RTK-like noise: this is a
 best case. IMU + GPS: 1.6 cm RMS with GPS at 8 Hz, 3.8 cm at 1 Hz. IMU alone
 drifts to tens of metres, and GPS alone is only right at the moment of each fix.
 Made with `tools/evaluate_bag.py`.
+
+## ROS 2 publisher
+
+`mila_localization_ros` adapts the transport-independent `LiveLocalizer` to
+ROS 2. It consumes `/imu_noisy` and a real `/gps/fix` (`sensor_msgs/NavSatFix`)
+on hardware, then publishes a ready, absolute ENU pose as
+`/localization/pose` (`geometry_msgs/PoseWithCovarianceStamped`) in frame
+`map`. `/localization/ready` is a latched `std_msgs/Bool` safety indication.
+
+For Isaac Sim only, the default `use_simulation_ground_truth:=true` synthesizes
+RTK-like GPS fixes from `/ground_truth/pose` at 8 Hz. It is deliberately an
+evaluation aid, not a substitute for a real GPS receiver; disable it on a
+vehicle with `-p use_simulation_ground_truth:=false`.
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/localization/mila_localization_ros
+```

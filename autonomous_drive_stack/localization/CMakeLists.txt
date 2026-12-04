@@ -43,3 +43,18 @@ include(GoogleTest)
 add_executable(test_localizer tests/test_localizer.cpp)
 target_link_libraries(test_localizer PRIVATE loc_f64 GTest::gtest_main)
 gtest_discover_tests(test_localizer)
+
+# ROS 2 transport adapter. The core filter remains transport-independent.
+find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+add_executable(mila_localization_ros src/RosLocalizationNode.cpp)
+target_compile_features(mila_localization_ros PRIVATE cxx_std_23)
+target_link_libraries(mila_localization_ros PRIVATE
+  loc_f64
+  rclcpp::rclcpp
+  ${geometry_msgs_TARGETS}
+  ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+)

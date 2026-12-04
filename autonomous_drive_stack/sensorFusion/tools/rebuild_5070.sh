@@ -47,9 +47,12 @@ echo "vcpkg root:       $MILA_VCPKG_ROOT"
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_TOOLCHAIN" \
     -DMILA_BUILD_OUSTER=OFF -DMILA_BUILD_TESTS=ON
 
-echo "Building mila_ros, mila_object_grid, and localization tests..."
+echo "Building fusion, localization, goals, planner, and object-grid targets..."
 "$PIXI_BIN" run --manifest-path "$MILA_PIXI_MANIFEST" \
-    cmake --build "$MILA_BUILD_DIR" --target mila_ros mila_object_grid test_localizer -j "$MILA_BUILD_JOBS"
+    cmake --build "$MILA_BUILD_DIR" --target \
+    mila_ros mila_object_grid mila_localization_ros mila_waypoint_goal_manager \
+    mila_map_goal_to_ouster mila_path_creation_live_planner test_localizer \
+    -j "$MILA_BUILD_JOBS"
 
 if [[ "$MILA_RUN_TESTS" == 1 ]]; then
     echo 'Running CTest...'
@@ -62,3 +65,7 @@ echo 'Build complete.'
 echo "Fusion node:       $MILA_BUILD_DIR/mila_ros"
 echo "Object-grid node:  $MILA_BUILD_DIR/mila_object_grid"
 echo "Localization test: $MILA_BUILD_DIR/localization/test_localizer"
+echo "Localization ROS:  $MILA_BUILD_DIR/localization/mila_localization_ros"
+echo "Waypoint manager:  $MILA_BUILD_DIR/mila_waypoint_goal_manager"
+echo "Goal transform:    $MILA_BUILD_DIR/mila_map_goal_to_ouster"
+echo "Live planner:      $MILA_BUILD_DIR/mila_path_creation_live_planner"
