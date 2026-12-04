@@ -74,6 +74,7 @@ class PurePursuitState:
     last_nearest: int = 0      # index of the NEAREST point (at the car)
     last_steer: float = 0.0
     finished: bool = False
+    exhausted: bool = False    # no path left ahead; caller must brake
 
 
 @dataclass
@@ -151,10 +152,16 @@ class PurePursuit:
             walked_to_end = st.last_index >= len(self.path.xy) - 2
             if near_end and walked_to_end:
                 st.finished = True
+            # No path left ahead, whether or not we arrived: the car missed the
+            # end, or a local plan ran out before the next one came in. Holding
+            # last_steer with the throttle on drives the car in a circle, so
+            # flag it and let whoever owns the speed loop brake.
+            st.exhausted = True
             return st.last_steer, PurePursuitDebug(
                 None, len(self.path.xy) - 1, ld, 0.0,
                 st.last_steer, st.last_steer, 0.0, xte)
 
+        st.exhausted = False
         st.last_index = gi
 
         # World -> vehicle frame; rotating by -yaw puts the body x-axis forward.
@@ -182,6 +189,18 @@ class PurePursuit:
 
     def reset(self) -> None:
         self.state = PurePursuitState()
+
+    def set_path(self, path: Path) -> None:
+        """Swap in a new reference from the planner while driving.
+
+        Search indices point into the OLD path, so they restart at 0. The last
+        steering command is kept so the rate limiter doesn't see a jump to
+        centre. The new path must start at or just behind the car, since the
+        nearest point search only looks forward.
+        """
+        last = self.state.last_steer
+        self.path = path
+        self.state = PurePursuitState(last_steer=last)
 
 
 def analytic_steer_for_radius(wheel_base: float, radius: float) -> float:

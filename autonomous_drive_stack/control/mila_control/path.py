@@ -51,6 +51,29 @@ class Path:
         return Path(np.column_stack([np.interp(s_new, self.s, self.xy[:, 0]),
                                      np.interp(s_new, self.s, self.xy[:, 1])]))
 
+    @classmethod
+    def from_waypoints(cls, xy, spacing: float = 0.05) -> "Path":
+        """Build a Path from planner output: drop repeated points, then resample.
+
+        Planners hand over sparse, unevenly spaced waypoints, often with the
+        same point twice where two segments join. The search windows below are
+        sized in metres using the MEAN spacing, so uneven input makes them
+        wrong, and resampling fixes that as well as the lookahead problem.
+        """
+        xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+        step = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+        keep = np.concatenate([[True], step > 1e-6])
+        return cls(xy[keep]).resample(spacing)
+
+    def transformed(self, x: float, y: float, yaw: float) -> "Path":
+        """This path rotated by `yaw` and moved so its first point lands on
+        (x, y). Used to start a stock path (built at the origin heading +x) from
+        wherever the car actually spawned. A rigid motion, so curvature and
+        feasibility are unchanged."""
+        c, s = math.cos(yaw), math.sin(yaw)
+        rot = np.array([[c, -s], [s, c]])
+        return Path((self.xy - self.xy[0]) @ rot.T + np.array([x, y]))
+
     # ---------------------------------------------------------------- queries
 
     def nearest_index(self, x: float, y: float, start: int = 0,
@@ -92,10 +115,35 @@ class Path:
                 return self.xy[i], i
         return (None, len(self.xy) - 1) if hi >= len(self.xy) else (self.xy[hi - 1], hi - 1)
 
-    def curvature(self) -> np.ndarray:
-        dx, dy = np.gradient(self.xy[:, 0]), np.gradient(self.xy[:, 1])
-        ddx, ddy = np.gradient(dx), np.gradient(dy)
-        return (dx * ddy - dy * ddx) / np.maximum((dx * dx + dy * dy) ** 1.5, 1e-12)
+    def curvature(self, baseline_m: float = 2.0) -> np.ndarray:
+        """Signed curvature at each point, from the circle through three points
+        `baseline_m` apart along the path (Menger curvature). Positive = left.
+
+        Not np.gradient on neighbouring points. That second derivative sees every
+        corner left by linear resampling, and every centimetre of noise, as a
+        near-zero-radius turn: a drivable 10 m turn from 1 m planner waypoints
+        came out as R = 1 m and was rejected as infeasible. A baseline on the
+        order of the wheelbase straddles those kinks and measures the turn the
+        car actually has to drive.
+        """
+        n = len(self.xy)
+        k = max(int(round(baseline_m / max(self.spacing, 1e-6))), 1)
+        k = min(k, (n - 1) // 2)                 # short path: shrink the baseline
+        kappa = np.zeros(n)
+        if k < 1:
+            return kappa
+        # Full baseline everywhere: near the ends, reuse the nearest interior
+        # value rather than shrinking the chord, which would amplify noise.
+        a, b, c = self.xy[:n - 2 * k], self.xy[k:n - k], self.xy[2 * k:]
+        ab, bc, ca = b - a, c - b, a - c
+        cross = ab[:, 0] * bc[:, 1] - ab[:, 1] * bc[:, 0]
+        denom = (np.linalg.norm(ab, axis=1) * np.linalg.norm(bc, axis=1)
+                 * np.linalg.norm(ca, axis=1))
+        inner = np.where(denom > 1e-12, 2.0 * cross / np.maximum(denom, 1e-12), 0.0)
+        kappa[k:n - k] = inner
+        kappa[:k] = inner[0]
+        kappa[n - k:] = inner[-1]
+        return kappa
 
     def min_turn_radius(self) -> float:
         return float(1.0 / max(np.abs(self.curvature()).max(), 1e-9))
