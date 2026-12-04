@@ -1,0 +1,27 @@
+#usda 1.0
+#
+# Physics-capable variant of Prove_sim.usd.
+#
+# This layer deliberately leaves /Root/Car from Prove_sim.usd intact.  That
+# prim still owns the existing rendered-camera and lidar setup.  The real
+# PhysX Vehicle is composed separately at /Mila/Mila_Root, so the two can be
+# aligned and the sensors migrated without modifying the working base scene.
+#
+# The vehicle file is Git-LFS managed.  A clone must have LFS objects checked
+# out, otherwise Isaac Sim will report an opaque USD parse error when opening
+# this layer.
+(
+    defaultPrim = "Root"
+    subLayers = [
+        @Prove_sim.usd@
+    ]
+)
+
+# `mila_vehicle.usd` has defaultPrim = "Mila".  Referencing its default prim
+# here places the controller-enabled chassis at /Mila/Mila_Root, the path used
+# by the imported Pure Pursuit / PhysX integration.
+def Xform "Mila" (
+    prepend references = @../isaac_stage/mila_vehicle.usd@
+)
+{
+}
