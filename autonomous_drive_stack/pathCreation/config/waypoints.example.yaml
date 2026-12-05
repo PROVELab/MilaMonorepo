@@ -1,0 +1,11 @@
+# Copy this to a route-specific YAML file and replace the example waypoints.
+# Coordinates are absolute map-frame ENU metres: [east/x, north/y, yaw radians].
+# The manager advances when localization is within arrival_radius_m of the
+# current waypoint, then publishes the next item on /path_creation/goal.
+path_creation_waypoint_goal_manager:
+  ros__parameters:
+    frame_id: map
+    arrival_radius_m: 3.0
+    waypoints: [0.0, 0.0, 0.0,
+                10.0, 0.0, 0.0,
+                10.0, 10.0, 1.57079632679]

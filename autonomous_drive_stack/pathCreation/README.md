@@ -10,6 +10,117 @@ The stack does not yet have perception, localization, or controls interfaces.
 The example in `examples/planner_updates.cpp` shows the handoff using successive
 map snapshots; it does not connect to real sensors or command a vehicle.
 
+## Live fused-object grid (simulation diagnostic)
+
+The main autonomy-stack build also provides `mila_object_grid`, a deliberately
+small ROS 2 adapter for inspecting the live fusion output before connecting the
+full planner. It subscribes to `/fusion/detections`
+(`vision_msgs/msg/Detection3DArray`), projects each 3D box onto the XY plane in
+the incoming frame, and publishes:
+
+- `/path_creation/object_grid` (`nav_msgs/msg/OccupancyGrid`): free cells are
+  `0`; cells touched by objects are `100`.
+- `/path_creation/object_grid_image` (`sensor_msgs/msg/Image`, `bgr8`): a gray
+  background with blue object footprints for easy visual inspection.
+
+Fusion can publish zero dimensions when it has too few LiDAR points to estimate
+an object's extent. The adapter clamps every finite cone/ordinary box dimension to
+`minimum_object_dimension` (default `1.0` metre) before rasterizing it. This is
+a conservative visualization/safety placeholder, not an object-size estimate.
+Malformed positions, headers, or timestamps are discarded rather than causing
+the complete frame to fail.
+
+When the lane node is running, `mila_ros` samples raw lane pixels into small
+2-D boxes and associates them to the same calibrated LiDAR projection used for
+cones. It labels the resulting shared-frame detections `lane_point`; the grid
+keeps those at `lane_object_dimension` (default `0.25` m) so each detected line
+appears as a row of compact occupied cells rather than inflated 1 m boxes.
+
+Build the main stack on the simulator host after installing `ros-jazzy-nav-msgs`
+in the Pixi environment, then run the node in a new ROS terminal:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_object_grid
+```
+
+The default grid is 30 m by 20 m in the fusion message frame (`Ouster` in the
+current Isaac scene), with 0.25 m cells and origin `(-20, -10)`. Override its
+geometry or the minimum footprint when needed:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_object_grid --ros-args \
+  -p minimum_object_dimension:=1.0 \
+  -p lane_object_dimension:=0.25 \
+  -p resolution:=0.25 -p grid_width:=120 -p grid_height:=80 \
+  -p origin_x:=-20.0 -p origin_y:=-10.0
+```
+
+For a browser view on port 8766, start this separately on the simulator host:
+
+```bash
+cd ~/MilaMonorepo/autonomous_drive_stack/pathCreation
+pixi run --manifest-path ~/mila-ros-env/pixi.toml python object_grid_viewer.py
+```
+
+Open `http://TAILSCALE_IP:8766` on the laptop. This grid contains only the
+latest fused-object footprints; it does not yet establish road boundaries,
+unknown space, vehicle pose, a destination, or a planned path. The canvas
+viewer keeps only the latest `OccupancyGrid` state in memory and updates the
+browser directly; unlike `planner_visualizer`, it does not generate or replay
+an HTML file of test scenarios.
+
+## Ordered waypoint goals
+
+`mila_waypoint_goal_manager` subscribes to ready localization poses on
+`/localization/pose` and publishes the current absolute waypoint as
+`/path_creation/goal` (`geometry_msgs/PoseStamped`). Waypoints are one flat
+`[x, y, yaw, ...]` array in ENU `map` metres/radians. Once localization is
+within `arrival_radius_m` (default 3 m), it moves to the next waypoint; a
+latched status and completion flag are published on
+`/path_creation/waypoint_status` and `/path_creation/waypoint_status/complete`.
+
+Copy `config/waypoints.example.yaml` to a route-specific file and edit the
+array. Then run on the simulator host:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_waypoint_goal_manager --ros-args \
+  --params-file ~/MilaMonorepo/autonomous_drive_stack/pathCreation/config/waypoints.example.yaml
+```
+
+The waypoint manager deliberately publishes only a goal; it does not plan or
+command the vehicle. `mila_map_goal_to_ouster` performs the required explicit,
+timestamped transform from the absolute `map` goal into the current moving
+`Ouster` frame. It uses the localized body yaw, the body-to-Ouster axis
+rotation, and named LiDAR mounting-offset parameters; it is not a frame-label
+change.
+
+`mila_path_creation_live_planner` then consumes the current object grid and
+`/path_creation/goal_ouster`, plans at each fresh grid update, and publishes
+`nav_msgs/Path` on `/path_creation/path`. Run these on the simulator host:
+
+```bash
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_map_goal_to_ouster
+
+pixi run --manifest-path ~/mila-ros-env/pixi.toml \
+  ~/mila-fusion-build/mila_path_creation_live_planner
+```
+
+The 8766 object-grid viewer automatically draws the latest valid local plan in
+green and the current transformed goal in bright green. It must be restarted
+once after this update so it subscribes to the new path and goal topics.
+
+The live planner defaults to treating the LiDAR origin as the rear axle and
+uses a body-to-Ouster yaw of π, matching the current Isaac frame convention
+(vehicle forward is approximately `-Ouster X`). Those are useful simulation
+defaults only: set `rear_axle_*_ouster_*` and `lidar_*_body_m` from measured
+mounting calibration before using this on a vehicle. The current grid is also
+only a fused-object diagnostic with gray cells treated as free; it is not a
+complete observed-road/safety map.
+
 ## Build and try it
 
 From the repository root:

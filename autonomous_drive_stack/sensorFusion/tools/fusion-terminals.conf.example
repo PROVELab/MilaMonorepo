@@ -1,0 +1,88 @@
+# Copy this file somewhere private on the LAPTOP, e.g.:
+#   mkdir -p ~/.config/mila-fusion
+#   cp tools/fusion-terminals.conf.example ~/.config/mila-fusion/terminals.conf
+# Then replace every YOUR_* value and run:
+#   tools/launch_fusion_terminals.sh --config ~/.config/mila-fusion/terminals.conf
+#
+# This file is sourced as Bash. Do not put it in Git after adding credentials.
+# There is intentionally no SSH password field. Use an SSH key (recommended),
+# ssh-agent, or enter the normal password prompt in each terminal.
+
+# SSH endpoint for the 5070 Ti machine.
+REMOTE_USER="YOUR_REMOTE_SSH_USER"
+REMOTE_HOST="YOUR_5070_TAILSCALE_IP_OR_DNS_NAME"
+REMOTE_SSH_PORT="22"
+
+# Leave empty to use ssh-agent/default keys. Use an absolute laptop path when
+# setting this, for example SSH_IDENTITY_FILE="/home/me/.ssh/id_ed25519".
+SSH_IDENTITY_FILE=""
+# Optional SSH flags, for example: '-J bastion.example -o ConnectTimeout=10'
+SSH_EXTRA_OPTIONS=""
+# With the default true, the launcher asks for a password at most once, then
+# the launcher sessions share an authenticated SSH connection for 10 minutes.
+SSH_REUSE_CONNECTION="true"
+# A literal per-host local socket path. Keeping this literal lets the launcher
+# safely remove a stale socket before it opens the one shared SSH connection.
+SSH_CONTROL_PATH="${XDG_RUNTIME_DIR:-/tmp}/mila-fusion-ssh-${REMOTE_USER}-${REMOTE_HOST}-${REMOTE_SSH_PORT}"
+
+# All paths below are on the REMOTE 5070 machine, not the laptop. The default
+# home directory is derived from REMOTE_USER. Override REMOTE_HOME only if the
+# remote account uses a nonstandard location.
+REMOTE_HOME="/home/${REMOTE_USER}"
+REMOTE_ISAACSIM_DIR="/opt/isaacsim"
+REMOTE_PERCEPTION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/perception"
+PIXI_MANIFEST="${REMOTE_HOME}/mila-ros-env/pixi.toml"
+PIXI_COMMAND="pixi"
+REMOTE_FUSION_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_ros"
+DETECTOR_WEIGHTS="cone_v11m.pt"
+
+# Set true after this integration branch has been pulled and mila_object_grid
+# has been built on the 5070. The main launcher then opens a sixth SSH window
+# that runs the ROS object-grid node beside fusion.
+ENABLE_OBJECT_GRID="false"
+REMOTE_OBJECT_GRID_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_object_grid"
+
+# Starts a separate session that runs the PR 38 sensor adapters and the primary
+# localization filter: Isaac /imu -> /imu_noisy and /mag -> LiveLocalizer.
+# Isaac must also publish /ground_truth/odom for simulated GPS. This setting is
+# safe to leave on; the node waits silently until the scene publishes inputs.
+ENABLE_LOCALIZATION="true"
+REMOTE_LOCALIZATION_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/localization/mila_localization_ros"
+REMOTE_SIM_LOCALIZATION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/simulation/localization"
+
+# Starts one additional terminal for the route stack: waypoint manager,
+# map-to-Ouster goal transformer, live planner, and the browser viewer on 8766.
+# Point REMOTE_WAYPOINTS_FILE at your private route file on the 5070.
+ENABLE_PATH_PLANNING="false"
+REMOTE_PATH_CREATION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/pathCreation"
+REMOTE_WAYPOINT_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_waypoint_goal_manager"
+REMOTE_MAP_GOAL_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_map_goal_to_ouster"
+REMOTE_LIVE_PLANNER_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_path_creation_live_planner"
+REMOTE_WAYPOINTS_FILE="${REMOTE_HOME}/waypoints.yaml"
+OBJECT_GRID_VIEWER_PORT="8766"
+
+# Viewer mode: "cones" (default) overlays YOLO boxes; "lanes" starts the
+# existing front-camera CLRerNet node and shows its debug image in the browser.
+# Lane mode publishes raw lane samples to mila_ros. Fusion associates them with
+# the calibrated front-camera/Ouster cloud exactly as it does cone boxes.
+VIEWER_MODE="cones"
+REMOTE_LANE_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/lane_detection"
+LANE_BACKEND="clrernet_pt"
+LANE_MODEL_SRC="${REMOTE_HOME}/clrernet_pt/src"
+LANE_MODEL_CHECKPOINT="${REMOTE_HOME}/clrernet_pt/clrernet_culane_dla34_ema.pth"
+LANE_MODEL_CONF="0.15"
+LANE_RATE_HZ="10.0"
+
+# Must match the working simulator/ROS setup.
+ROS_DOMAIN_ID="0"
+RMW_IMPLEMENTATION="rmw_fastrtps_cpp"
+
+# Isaac Sim WebRTC ports, plus the camera browser viewer port. These are
+# displayed after launch; the simulator command itself uses the first two.
+ISAAC_SIGNAL_PORT="47000"
+ISAAC_STREAM_PORT="47001"
+VIEWER_PORT="8765"
+
+# auto tries gnome-terminal, then konsole, then x-terminal-emulator. Set one
+# of those names if auto picks the wrong emulator.
+TERMINAL_EMULATOR="auto"

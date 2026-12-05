@@ -68,6 +68,7 @@ class ImuNoiseInjector(Node):
         ]
         self.previous_time = None
         self.messages_since_log = 0
+        self.duplicate_timestamps_since_log = 0
         self.last_log_time = time.monotonic()
         self.create_timer(2.0, self.log_status)
 
@@ -88,7 +89,8 @@ class ImuNoiseInjector(Node):
         else:
             dt = timestamp - self.previous_time
             if dt == 0:
-                self.get_logger().warn('Duplicate IMU timestamp; skipping sample')
+                # Isaac can emit several playback ticks for one physics timestamp.
+                self.duplicate_timestamps_since_log += 1
                 return
             if dt < 0:
                 self.get_logger().warn('IMU clock moved backward; starting new epoch')
@@ -164,9 +166,11 @@ class ImuNoiseInjector(Node):
         self.get_logger().info(
             f"/imu_noisy: {self.messages_since_log / elapsed:.1f} Hz wall-clock | "
             f"accel bias={['%.4f' % v for v in self.accel_bias]} m/s^2 | "
-            f"gyro bias={['%.5f' % v for v in self.gyro_bias]} rad/s"
+            f"gyro bias={['%.5f' % v for v in self.gyro_bias]} rad/s | "
+            f"{self.duplicate_timestamps_since_log} duplicate timestamp(s) dropped"
         )
         self.messages_since_log = 0
+        self.duplicate_timestamps_since_log = 0
 
 
 def main() -> None:
