@@ -1,0 +1,46 @@
+#usda 1.0
+#
+# Clean single-vehicle PhysX variant of Prove_sim.usd.
+#
+# The legacy /Root/Car is deactivated.  Its proven sensor subtrees are instead
+# referenced below the physical Mila chassis, where the migration helper updates
+# the existing ROS render-product graph targets to the new paths.
+(
+    defaultPrim = "Root"
+    subLayers = [
+        @Prove_sim.usd@
+    ]
+)
+
+def Xform "Mila" (
+    prepend references = @../isaac_stage/mila_vehicle.usd@
+)
+{
+    over "Mila_Root"
+    {
+        # Preserve the sensor transforms that already work with fusion, but
+        # compose them relative to the actual physics chassis.
+        def Xform "cameras" (
+            prepend references = @Prove_sim.usd@</Root/Car/cameras>
+        )
+        {
+        }
+
+        def Xform "lidar" (
+            prepend references = @Prove_sim.usd@</Root/Car/lidar>
+        )
+        {
+        }
+    }
+}
+
+# The source subtrees above are external references into Prove_sim.usd, so
+# deactivating this legacy visual/rigid car does not remove the new mounts.
+over "Root"
+{
+    over "Car" (
+        active = false
+    )
+    {
+    }
+}
