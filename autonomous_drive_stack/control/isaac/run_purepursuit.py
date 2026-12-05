@@ -78,6 +78,9 @@ parser.add_argument("--sensor-mount", type=float, nargs=3, default=None, metavar
                          "default: read the lidar prim from the stage")
 parser.add_argument("--ros-bridge", action="store_true",
                     help="enable Isaac's ROS 2 bridge (automatic in live mode)")
+parser.add_argument("--imu", action="store_true",
+                    help="publish a real Isaac IMU on Mila_Root as /imu, for the "
+                         "localization ESKF (made at runtime; see stage.add_imu_publisher)")
 args = parser.parse_args()
 LIVE = bool(args.follow_ros or args.follow_file)
 if LIVE and args.controller != "pure_pursuit":
@@ -137,7 +140,7 @@ from isaacsim import SimulationApp                                 # noqa: E402
 
 sim_app = SimulationApp({"headless": args.headless})
 
-if LIVE or args.ros_bridge:
+if LIVE or args.ros_bridge or args.imu:
     # Must be enabled BEFORE the stage opens, or the stage's ROS graphs (the
     # /ground_truth/pose publisher the planner needs) fail to initialise.
     from isaacsim.core.utils.extensions import enable_extension    # noqa: E402
@@ -415,6 +418,8 @@ def main() -> int:
     world = S.open_stage(STAGE_PATH, args.physics_dt)
     if args.enable_gravity:
         S.set_gravity(True)
+    if args.imu:
+        print(f"IMU: {S.add_imu_publisher()} -> /imu")
     world.reset()
 
     prim = S.get_vehicle(list_only=args.list_vehicle)

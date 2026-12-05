@@ -321,3 +321,83 @@ def get_pose(prim_path: str = VEHICLE_PRIM, source: str = "usd"):
     i, j, k = q.GetImaginary()
     yaw = math.atan2(2.0 * (w * k + i * j), 1.0 - 2.0 * (j * j + k * k))
     return float(t[0]), float(t[1]), float(yaw)
+
+
+# --- Localization IMU -------------------------------------------------------
+# Same sensor and graph as simulation/isaac_sim/setup_localization_publishers.py,
+# made at runtime. In Isaac 6 an IMU prim saved in the stage file never
+# registers with the sensor backend (the topic exists but stays silent), so it
+# has to be created through the experimental physics API in the running
+# process, every run, after the stage opens and before Play.
+IMU_GRAPH = "/LocalizationImuGraph"
+_imu_runtime = None   # keep the Python wrapper alive, or the sensor stops
+
+
+def add_imu_publisher(body_path: str = VEHICLE_PRIM, topic: str = "/imu") -> str:
+    """Attach an IMU to the car body and publish it as sensor_msgs/Imu.
+
+    The IMU sits at the body origin with the body's axes, so its orientation
+    is the Mila_Root orientation in world, which magnetometer_simulator.py
+    turns into a magnetic field. Stamps are sim time, like /ground_truth/pose.
+    """
+    global _imu_runtime
+    import numpy as np
+    import omni.graph.core as og
+    import omni.usd
+    from isaacsim.sensors.experimental.physics import IMU, IMUSensor
+    from pxr import Sdf
+
+    stage = omni.usd.get_context().get_stage()
+    sensor_path = f"{body_path}/localization_imu"
+    for path in (sensor_path, IMU_GRAPH):
+        if stage.GetPrimAtPath(path).IsValid():
+            stage.RemovePrim(path)
+
+    _imu_runtime = IMUSensor(IMU.create(
+        sensor_path,
+        translations=np.array([[0.0, 0.0, 0.0]]),
+        orientations=np.array([[1.0, 0.0, 0.0, 0.0]]),
+        linear_acceleration_filter_size=1,
+        angular_velocity_filter_size=1,
+        orientation_filter_size=1,
+    ))
+
+    keys = og.Controller.Keys
+    og.Controller.edit(
+        {"graph_path": IMU_GRAPH, "evaluator_name": "execution"},
+        {
+            keys.CREATE_NODES: [
+                ("Playback", "omni.graph.action.OnPlaybackTick"),
+                ("Gate", "isaacsim.core.nodes.IsaacSimulationGate"),
+                ("ReadImu", "isaacsim.sensors.physics.IsaacReadIMU"),
+                ("SimulationTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+                ("Context", "isaacsim.ros2.bridge.ROS2Context"),
+                ("Publisher", "isaacsim.ros2.bridge.ROS2PublishImu"),
+            ],
+            keys.CONNECT: [
+                ("Playback.outputs:tick", "Gate.inputs:execIn"),
+                ("Gate.outputs:execOut", "ReadImu.inputs:execIn"),
+                ("ReadImu.outputs:execOut", "Publisher.inputs:execIn"),
+                ("ReadImu.outputs:linAcc", "Publisher.inputs:linearAcceleration"),
+                ("ReadImu.outputs:angVel", "Publisher.inputs:angularVelocity"),
+                ("ReadImu.outputs:orientation", "Publisher.inputs:orientation"),
+                ("SimulationTime.outputs:simulationTime", "Publisher.inputs:timeStamp"),
+                ("Context.outputs:context", "Publisher.inputs:context"),
+            ],
+            keys.SET_VALUES: [
+                ("Context.inputs:useDomainIDEnvVar", True),
+                ("Gate.inputs:step", 1),
+                ("ReadImu.inputs:readGravity", True),
+                ("ReadImu.inputs:useLatestData", True),
+                ("Publisher.inputs:frameId", "imu_link"),
+                ("Publisher.inputs:topicName", topic),
+                ("Publisher.inputs:queueSize", 10),
+                ("Publisher.inputs:publishAngularVelocity", True),
+                ("Publisher.inputs:publishLinearAcceleration", True),
+                ("Publisher.inputs:publishOrientation", True),
+            ],
+        },
+    )
+    stage.GetPrimAtPath(f"{IMU_GRAPH}/ReadImu").GetRelationship(
+        "inputs:imuPrim").SetTargets([Sdf.Path(sensor_path)])
+    return sensor_path
