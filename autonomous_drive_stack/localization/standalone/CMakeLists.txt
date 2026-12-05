@@ -46,7 +46,7 @@ target_include_directories(mila_localization_ros PRIVATE
   ${GEOGRAPHICLIB_INCLUDE_DIR}
   ${MANIF_DIR}/include
   ${MANIF_DIR}/external/tl)
-target_link_libraries(mila_localization_ros PRIVATE
+target_link_libraries(mila_localization_ros
   Eigen3::Eigen
   ${GEOGRAPHICLIB_LIBRARY})
 # ament_target_dependencies works on both Humble and Jazzy.
