@@ -1,0 +1,9 @@
+# Map_manual cone course. Map-frame ENU metres = Isaac world coordinates
+# (the localization node treats Isaac world XYZ as local ENU).
+# [x, y, yaw_rad] per waypoint. Mila spawns at about (20.24, 16.99) facing -y.
+path_creation_waypoint_goal_manager:
+  ros__parameters:
+    frame_id: map
+    arrival_radius_m: 3.0
+    waypoints: [20.5, -3.0, -1.5708,     # end of the cone lane
+                27.3, -12.96, 0.0]       # cone box at the end of the funnel

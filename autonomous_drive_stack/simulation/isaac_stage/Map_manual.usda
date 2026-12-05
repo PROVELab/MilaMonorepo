@@ -7,8 +7,8 @@
                 double radius = 5.248652648925781
             }
             dictionary Perspective = {
-                double3 position = (-4.813228834739073, 4.011521771570762, 17.697171045591244)
-                double3 target = (22.775388053273616, 8.212691492867787, 6.82967112705291)
+                double3 position = (-0.322787099314652, 4.695322192979726, 15.92833009963104)
+                double3 target = (22.775388053273623, 8.212691492867789, 6.829671127052908)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -18,7 +18,7 @@
                 double3 position = (0.8552154338536352, -0.0003269040206178367, 50000.574314620506)
                 double radius = 9.191596984863281
             }
-            string boundCamera = "/Mila/ThirdPersonFollowCam"
+            string boundCamera = "/OmniverseKit_Persp"
         }
         dictionary metricsAssembler = {
             dictionary "/Mila/Parkgarage_prefab" = {
@@ -3774,7 +3774,7 @@ def "Render" (
                 no_delete = true
             )
             {
-                rel camera = </Mila/ThirdPersonFollowCam>
+                rel camera = </OmniverseKit_Persp>
                 token omni:rtx:ambientOcclusion:denoiserMode = "none"
                 token omni:rtx:background:source:texture:textureMode = "repeatMirrored"
                 token omni:rtx:background:source:type = "domeLight"
@@ -4017,10 +4017,10 @@ over "OmniverseKit_Persp" (
     float exposure:time = 0.02
     float focalLength = 18.147562
     float focusDistance = 400
-    custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -29.94802436388938)
+    custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -25.073555337660387)
     float3 xformOp:rotateXYZ = (68.72291, -9.00097e-13, -81.34157)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (-4.813228834739073, 4.011521771570762, 17.697171045591244)
+    double3 xformOp:translate = (-0.322787099314652, 4.695322192979726, 15.92833009963104)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
@@ -4573,8 +4573,9 @@ over "Mila"
                         {
                             custom string[] _replicator:rendervar:GenericModelOutput:channels = ["NONE"]
                             quatd xformOp:orient = (1, 0, 0, 1.4901161193847656e-8)
+                            float xformOp:rotateZ:fusionFlip = 180
                             double3 xformOp:translate = (0, 0, 0.036220550537109375)
-                            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateZ:fusionFlip"]
                         }
                     }
                 }
@@ -4662,7 +4663,9 @@ over "Mila"
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZYX", "xformOp:scale"]
     }
 
-    def OmniGraph "ROS_IMU"
+    def OmniGraph "ROS_IMU" (
+        active = false
+    )
     {
         token evaluationMode = "Automatic"
         token evaluator:type = "execution"
@@ -4996,7 +4999,7 @@ over "Mila"
         float exposure:fStop = 5
         float exposure:responsivity = 1.1026709
         float exposure:time = 0.02
-        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -48.71462399460112)
+        custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -50.432480118851984)
         custom rel physxCamera:subject
         prepend rel physxCamera:subject = </Mila/Mila_Root>
         float3 physxFollowCamera:cameraPositionTimeConstant = (0.5, 0.5, 0.1)
@@ -5027,9 +5030,9 @@ over "Mila"
         float physxFollowLookCamera:upHillGroundAngle = 45
         float physxFollowLookCamera:upHillGroundPitch = -10
         float physxFollowLookCamera:velocityBlendTimeConstant = 0.1
-        double3 xformOp:rotateZYX = (-59.99999999999999, -2.167048660796882e-14, -180)
+        double3 xformOp:rotateZYX = (-60, -2.1136304512170412e-14, -180)
         double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (-145.24822546994292, -76.77432320824624, -7.259526144332657)
+        double3 xformOp:translate = (-145.24822546994292, -75.28661616459833, -6.400598082207228)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZYX", "xformOp:scale"]
     }
 }
