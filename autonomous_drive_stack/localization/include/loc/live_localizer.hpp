@@ -28,6 +28,10 @@ class LiveLocalizer {
   }
 
   void on_imu(double t, const Vec3& accel_mps2, const Vec3& gyro_rps);
+  void set_max_imu_gap_s(double seconds) {
+    cfg_.max_imu_gap_s = seconds;
+    filter_.set_max_imu_gap_s(seconds);
+  }
   void on_gps(const GpsFix& fix);
   void on_wheel_rpm(double t, Scalar motor_rpm);
   void on_steering(double t, Scalar road_wheel_angle_rad);

@@ -22,10 +22,12 @@ from sensor_msgs.msg import Imu, MagneticField
 from sensor_config import DEFAULT_CONFIG, MAG, load_config
 
 
-# Synthetic Earth magnetic field expressed in Isaac's world frame, in tesla.
-# Magnitude: about 47 uT.  This is deliberately a known test field, not yet a
-# location-specific World Magnetic Model value.
-WORLD_FIELD_T = [20e-6, 8e-6, -42e-6]
+# Synthetic Earth magnetic field expressed in Isaac's ENU world frame, in tesla.
+# It matches localization/include/loc/config.hpp's default San Luis Obispo
+# field (declination 11.6 deg east, inclination 59 deg down), at about 47 uT.
+# Keep the simulated field and filter configuration aligned: otherwise a
+# perfectly healthy /mag stream would continuously bias the estimated heading.
+WORLD_FIELD_T = [4.87e-6, 23.75e-6, -40.29e-6]
 
 # MMC5983MA datasheet: about 0.4 mG RMS = 0.04 uT = 4e-8 T RMS.
 WHITE_NOISE_STD_T = 4e-8

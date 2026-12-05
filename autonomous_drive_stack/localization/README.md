@@ -58,13 +58,14 @@ Made with `tools/evaluate_bag.py`.
 ## ROS 2 publisher
 
 `mila_localization_ros` adapts the transport-independent `LiveLocalizer` to
-ROS 2. It consumes `/imu_noisy` and a real `/gps/fix` (`sensor_msgs/NavSatFix`)
+ROS 2. It consumes `/imu_noisy`, optional `/mag` (`sensor_msgs/MagneticField`),
+and a real `/gps/fix` (`sensor_msgs/NavSatFix`)
 on hardware, then publishes a ready, absolute ENU pose as
 `/localization/pose` (`geometry_msgs/PoseWithCovarianceStamped`) in frame
 `map`. `/localization/ready` is a latched `std_msgs/Bool` safety indication.
 
 For Isaac Sim only, the default `use_simulation_ground_truth:=true` synthesizes
-RTK-like GPS fixes from `/ground_truth/pose` at 8 Hz. It is deliberately an
+RTK-like GPS fixes from `/ground_truth/odom` at 8 Hz. It is deliberately an
 evaluation aid, not a substitute for a real GPS receiver; disable it on a
 vehicle with `-p use_simulation_ground_truth:=false`.
 
@@ -72,3 +73,20 @@ vehicle with `-p use_simulation_ground_truth:=false`.
 pixi run --manifest-path ~/mila-ros-env/pixi.toml \
   ~/mila-fusion-build/localization/mila_localization_ros
 ```
+
+### Isaac Sim sensor inputs
+
+The PR 38 simulation adapters are in `simulation/localization/`. They preserve
+the same primary-filter input contract:
+
+```text
+Isaac /imu -> imu_noise_injector.py -> /imu_noisy -> mila_localization_ros
+           -> magnetometer_simulator.py -> /mag   -> mila_localization_ros
+Isaac /ground_truth/odom --------------------------> simulated GPS update
+```
+
+The main terminal launcher starts the two adapter scripts and the localization
+node in its **Simulated localization** session. The opened Isaac stage must
+publish both `/imu` and `/ground_truth/odom`; `Prove_sim.usd` still needs its
+PR 38-style sensor/ground-truth OmniGraphs added before these inputs exist.
+Set `use_magnetometer:=false` when testing without a calibrated magnetic field.

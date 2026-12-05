@@ -183,6 +183,14 @@ The launcher will then open a sixth remote SSH window for the live
 Path-Creation object-grid ROS node. The optional browser process for its image
 still runs separately on port 8766.
 
+To include waypoint execution in the recurring launcher, also set
+`ENABLE_PATH_PLANNING="true"` and point `REMOTE_WAYPOINTS_FILE` at the private
+route YAML on the 5070. The launcher opens one additional terminal that runs
+the waypoint manager, map-to-Ouster goal transformer, live planner, and the
+port-8766 object-grid viewer together. No separate `run_5070` script is needed
+for those runtime processes; `tools/rebuild_5070.sh` remains the build-only
+script to run after C++ source changes.
+
 For repeated private `rsync`-then-rebuild iterations, copy
 `tools/rebuild_5070.sh` to the 5070 and run `bash rebuild_5070.sh` there. It
 reconfigures `~/mila-fusion-build` with the remote Pixi manifest and rebuilds

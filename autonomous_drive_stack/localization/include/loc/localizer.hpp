@@ -95,6 +95,7 @@ class Localizer {
   void set_datum(double lat_deg, double lon_deg, double alt_m);
 
   void on_imu(double t, const Vec3& accel_mps2, const Vec3& gyro_rps);  // IMU frame
+  void set_max_imu_gap_s(double seconds) { cfg_.max_imu_gap_s = seconds; }
   GpsInnovations on_gps(const GpsFix& fix);
   std::optional<Innovation> on_wheel_rpm(double t, Scalar motor_rpm);
   std::optional<Innovation> on_steering(double t, Scalar road_wheel_angle_rad);
