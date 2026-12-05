@@ -62,6 +62,40 @@ VEHICLE_ROOT = "/Mila"
 # normalised, so a command in radians is divided by this.
 MAX_STEER_ANGLE = 0.5
 
+# get_pose() returns the Mila_Root prim ORIGIN, not the centre of mass: the CoM
+# is a separate physics:centerOfMass offset (x = -0.139) that never appears in
+# the xform. In that body frame the rear axle is at x = -1.39, so the offset
+# from what we read to the rear axle is 1.39 m. (cg_to_rear_axle = 1.251 is
+# correct FROM THE COM, but nothing here hands us the CoM.)
+ORIGIN_TO_REAR_AXLE = 1.39
+
+# The lidar whose cloud feeds /point_cloud (and so fusion and the live
+# planner's "Ouster" frame) on Map_manual / isaacsim-compilation stages.
+LIDAR_PRIM = ("/Mila/Mila_Root/SensorStudy/tn__SensorPlacementModel_wKG/"
+              "tn__700108702Rev80OSExteriorSpecOS1BH_04302026A_ui0FIRZ0pJAY0i0l0d1/lidar/sensor")
+
+
+def relative_pose_2d(child: str, parent: str = VEHICLE_PRIM):
+    """(x, y, yaw) of prim `child` in the frame of prim `parent`, projected to
+    the ground plane. Scale is removed, so unit-resolve scales on sensor
+    models do not leak into the result."""
+    import math
+    import omni.usd
+    from pxr import Gf, Usd, UsdGeom
+
+    stage = omni.usd.get_context().get_stage()
+    def world(path):
+        prim = stage.GetPrimAtPath(path)
+        if not prim or not prim.IsValid():
+            raise RuntimeError(f"prim not found: {path}")
+        m = Gf.Matrix4d(UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default()))
+        m.Orthonormalize()
+        return m
+    rel = world(child) * world(parent).GetInverse()     # child in parent (row-vector convention)
+    t = rel.ExtractTranslation()
+    ax = rel.TransformDir(Gf.Vec3d(1, 0, 0))
+    return float(t[0]), float(t[1]), math.atan2(ax[1], ax[0])
+
 # Where the drivable Mila stage might be. The monorepo does NOT contain it
 # today — it is in the separate autonomous-drive-stack repo — so we search
 # several plausible layouts rather than hardcoding one and failing obscurely.
@@ -71,6 +105,8 @@ _ADS = os.path.dirname(_CONTROL)                 # autonomous_drive_stack/
 _REPO = os.path.dirname(_ADS)                    # MilaMonorepo/
 
 STAGE_SEARCH_PATHS = [
+    # isaacsim-compilation: same mila_vehicle.usd (same sha), in isaac_stage/
+    os.path.join(_ADS, "simulation", "isaac_stage", "parking_lot.usda"),
     # If the parking lot stage ever moves into the monorepo:
     os.path.join(_ADS, "simulation", "parking_lot", "parking_lot.usda"),
     # Sibling checkout of autonomous-drive-stack next to the monorepo:
@@ -95,11 +131,13 @@ def find_stage(explicit: Optional[str] = None) -> str:
     if explicit:
         if not os.path.exists(explicit):
             raise FileNotFoundError(f"--stage given but not found: {explicit}")
-        return os.path.normpath(explicit)
+        # Absolute, so the stage's relative references (./ParkingGarageAssets/...)
+        # resolve against the stage's folder, not Isaac's working directory.
+        return os.path.abspath(explicit)
 
     for p in STAGE_SEARCH_PATHS:
         if os.path.exists(p):
-            return os.path.normpath(p)
+            return os.path.abspath(p)
 
     msg = [
         "",
@@ -221,16 +259,55 @@ def drive(prim, steer_rad: float, accelerator: float = 0.0,
         float(max(0.0, min(1.0, accelerator))))
     prim.GetAttribute("physxVehicleController:brake0").Set(
         float(max(0.0, min(1.0, brake))))
+    hb = prim.GetAttribute("physxVehicleController:brake1")
+    if hb.IsValid():
+        hb.Set(0.0)                    # handbrake off; don't rely on the stage
     return s
 
 
-def get_pose(prim_path: str = VEHICLE_PRIM):
-    """World pose of the vehicle as (x, y, yaw). [ASSUMED]
+def set_gravity(enabled: bool, prim_path: str = VEHICLE_PRIM) -> None:
+    """Override physxRigidBody:disableGravity on the vehicle for this run.
 
-    Read through the USD xform, which PhysX writes back each step. Returns yaw
-    about Z — the stage is Z-up (`upAxis = "Z"`, verified in the USD).
+    Map_manual.usda and Map.usda ship with gravity DISABLED on Mila_Root.
+    A PhysX vehicle gets tyre grip from load on the suspension, so with no
+    gravity the tyres have little or none. This changes the open stage in
+    memory only; the .usda on disk is untouched. Call before world.reset().
+    """
+    import omni.usd
+    prim = omni.usd.get_context().get_stage().GetPrimAtPath(prim_path)
+    attr = prim.GetAttribute("physxRigidBody:disableGravity") if prim else None
+    if attr is None or not attr.IsValid():
+        print(f"gravity: {prim_path} has no disableGravity attribute; unchanged")
+        return
+    before = bool(attr.Get())
+    attr.Set(not enabled)
+    print(f"gravity on {prim_path}: {'off' if before else 'on'} in the stage, "
+          f"forced {'on' if enabled else 'off'} for this run")
+
+
+def get_pose(prim_path: str = VEHICLE_PRIM, source: str = "usd"):
+    """World pose of the vehicle prim origin as (x, y, yaw). [ASSUMED]
+
+    source="usd" reads the USD xform. That only moves if PhysX writes poses
+    back to USD, which recent Isaac versions may not do when Fabric is on: the
+    symptom is x/y frozen at the spawn point while the car visibly drives.
+
+    source="physx" asks PhysX for the rigid body transform directly, which
+    does not depend on USD write-back. run_openloop.py prints both so you can
+    see which one actually updates on your machine.
     """
     import math
+
+    if source == "physx":
+        from omni.physx import get_physx_interface
+        tf = get_physx_interface().get_rigidbody_transformation(prim_path)
+        if not tf or not tf.get("ret_val", False):
+            raise RuntimeError(f"PhysX has no rigid body at {prim_path}")
+        p, r = tf["position"], tf["rotation"]      # rotation is (x, y, z, w)
+        i, j, k, w = float(r[0]), float(r[1]), float(r[2]), float(r[3])
+        yaw = math.atan2(2.0 * (w * k + i * j), 1.0 - 2.0 * (j * j + k * k))
+        return float(p[0]), float(p[1]), float(yaw)
+
     import omni.usd
     from pxr import Usd, UsdGeom
 

@@ -66,6 +66,7 @@ class PurePursuitConfig:
     max_steer: float = 0.5           # rad = 28.65 deg, from the USD
     max_steer_rate: float = math.radians(120.0)   # not in the USD — assumption
     goal_tolerance: float = 1.5      # m, scaled with the larger vehicle
+    end_reached_m: float = 0.3       # m: path end this close ahead (or behind) = exhausted
 
 
 @dataclass
@@ -148,18 +149,32 @@ class PurePursuit:
         # the array distinguishes "arrived" from "hasn't left yet".
         if goal is None:
             end = self.path.xy[-1]
-            near_end = float(np.linalg.norm(end - np.array([x, y]))) < cfg.goal_tolerance
+            to_end = end - np.array([x, y])
+            near_end = float(np.linalg.norm(to_end)) < cfg.goal_tolerance
             walked_to_end = st.last_index >= len(self.path.xy) - 2
             if near_end and walked_to_end:
                 st.finished = True
-            # No path left ahead, whether or not we arrived: the car missed the
-            # end, or a local plan ran out before the next one came in. Holding
-            # last_steer with the throttle on drives the car in a circle, so
-            # flag it and let whoever owns the speed loop brake.
-            st.exhausted = True
-            return st.last_steer, PurePursuitDebug(
-                None, len(self.path.xy) - 1, ld, 0.0,
-                st.last_steer, st.last_steer, 0.0, xte)
+            # Less than ld of path left, but its end is still in front of the
+            # car: aim at the end point itself. Without this a planner's final
+            # approach (a path shorter than ld) is "used up" the moment it
+            # arrives, and the car stops short of a goal it could reach.
+            ahead = float(to_end[0] * math.cos(yaw) + to_end[1] * math.sin(yaw))
+            side = float(-to_end[0] * math.sin(yaw) + to_end[1] * math.cos(yaw))
+            d2 = ahead * ahead + side * side
+            # Only if Mila can actually turn through it; otherwise she would
+            # orbit an end point that sits inside her turning circle.
+            reachable = d2 > 1e-9 and 2.0 * abs(side) / d2 <= math.tan(cfg.max_steer) / cfg.wheel_base
+            if ahead > cfg.end_reached_m and reachable:
+                goal, gi = end, len(self.path.xy) - 1
+            else:
+                # No path left ahead: the car reached or missed the end, or a
+                # local plan ran out before the next one came in. Holding
+                # last_steer with the throttle on drives the car in a circle,
+                # so flag it and let whoever owns the speed loop brake.
+                st.exhausted = True
+                return st.last_steer, PurePursuitDebug(
+                    None, len(self.path.xy) - 1, ld, 0.0,
+                    st.last_steer, st.last_steer, 0.0, xte)
 
         st.exhausted = False
         st.last_index = gi
