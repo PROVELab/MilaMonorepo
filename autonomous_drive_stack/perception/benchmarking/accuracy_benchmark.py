@@ -1,35 +1,27 @@
-
 import argparse
 import time
 from collections import OrderedDict
 
-import cv2
 import numpy as np
 import rclpy
 
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
 from vision_msgs.msg import Detection2DArray
-from ultralytics import YOLO
 
 
 CAMERAS = ["front", "left", "right"]
 
-# New synchronized image topics
-IMAGE_PREFIX = "/camera"
+PRED_PREFIX = "/detections"
 GT_PREFIX = "/ground_truth"
 
-MODEL = "/home/nvidia/models/cone_v11m.engine"
-CONFIDENCE = 0.05
-IMAGE_SIZE = 1280
 IOU_THRESHOLD = 0.75
 
 MIN_GT_INSTANCES = 1000
 MIN_RECALL = 0.95
 MAX_FDR = 0.05
 
-MAX_CACHE = 100
+MAX_CACHE = 300
 
 
 def timestamp(msg):
@@ -39,35 +31,7 @@ def timestamp(msg):
     )
 
 
-def image_to_bgr(msg):
-    if msg.encoding not in ("rgb8", "bgr8"):
-        raise ValueError(
-            f"Unsupported image encoding: {msg.encoding}"
-        )
-
-    raw = np.frombuffer(msg.data, dtype=np.uint8)
-
-    image = raw.reshape(
-        msg.height,
-        msg.step,
-    )[:, :msg.width * 3]
-
-    image = image.reshape(
-        msg.height,
-        msg.width,
-        3,
-    )
-
-    if msg.encoding == "rgb8":
-        image = cv2.cvtColor(
-            image,
-            cv2.COLOR_RGB2BGR,
-        )
-
-    return np.ascontiguousarray(image)
-
-
-def gt_boxes(msg):
+def get_boxes(msg):
     boxes = []
 
     for detection in msg.detections:
@@ -81,7 +45,9 @@ def gt_boxes(msg):
         if x2 > x1 and y2 > y1:
             boxes.append([x1, y1, x2, y2])
 
-    return np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
+    return np.asarray(
+        boxes, dtype=np.float32
+    ).reshape(-1, 4)
 
 
 def calculate_iou(a, b):
@@ -95,12 +61,14 @@ def calculate_iou(a, b):
         * max(0, y2 - y1)
     )
 
-    area_a = max(0, a[2] - a[0]) * max(
-        0, a[3] - a[1]
+    area_a = (
+        max(0, a[2] - a[0])
+        * max(0, a[3] - a[1])
     )
 
-    area_b = max(0, b[2] - b[0]) * max(
-        0, b[3] - b[1]
+    area_b = (
+        max(0, b[2] - b[0])
+        * max(0, b[3] - b[1])
     )
 
     union = area_a + area_b - intersection
@@ -143,11 +111,9 @@ class AccuracyBenchmark(Node):
     def __init__(self):
         super().__init__("accuracy_benchmark")
 
-        print("Loading custom cone model...")
-        self.model = YOLO(MODEL)
-
-        self.images = OrderedDict()
+        self.predictions = OrderedDict()
         self.truth = OrderedDict()
+        self.evaluated = set()
 
         self.subscriptions_list = []
 
@@ -158,18 +124,29 @@ class AccuracyBenchmark(Node):
         self.gt_count = 0
         self.frame_count = 0
 
-        self.matched_ious = []
+        self.iou_sum = 0.0
+
         self.camera_stats = {
-            c: {"frames": 0, "tp": 0, "fp": 0, "fn": 0}
+            c: {
+                "frames": 0,
+                "tp": 0,
+                "fp": 0,
+                "fn": 0,
+                "pred_received": 0,
+                "gt_received": 0,
+                "pred_evicted": 0,
+                "gt_evicted": 0,
+            }
             for c in CAMERAS
         }
 
         for camera in CAMERAS:
             self.subscriptions_list.append(
                 self.create_subscription(
-                    Image,
-                    f"{IMAGE_PREFIX}/{camera}/image_raw",
-                    lambda msg, c=camera: self.on_image(msg, c),
+                    Detection2DArray,
+                    f"{PRED_PREFIX}/{camera}",
+                    lambda msg, c=camera:
+                        self.on_prediction(msg, c),
                     qos_profile_sensor_data,
                 )
             )
@@ -178,61 +155,71 @@ class AccuracyBenchmark(Node):
                 self.create_subscription(
                     Detection2DArray,
                     f"{GT_PREFIX}/{camera}",
-                    lambda msg, c=camera: self.on_gt(msg, c),
+                    lambda msg, c=camera:
+                        self.on_gt(msg, c),
                     qos_profile_sensor_data,
                 )
             )
 
-        print("Subscribed to synchronized benchmark topics.")
+        print("Using live YOLO detector predictions.")
+        print("Subscribed to all three cameras.")
+        print("Waiting for synchronized detections...")
 
-    def on_image(self, msg, camera):
+    def on_prediction(self, msg, camera):
+        self.camera_stats[camera]["pred_received"] += 1
+
         key = (camera, timestamp(msg))
-        self.images[key] = msg
-        self.try_match(key)
-        self.trim_cache(self.images)
 
-    def on_gt(self, msg, camera):
-        key = (camera, timestamp(msg))
-        self.truth[key] = msg
-        self.try_match(key)
-        self.trim_cache(self.truth)
-
-    def trim_cache(self, cache):
-        while len(cache) > MAX_CACHE:
-            cache.popitem(last=False)
-
-    def try_match(self, key):
-        if key not in self.images or key not in self.truth:
+        if key in self.evaluated:
             return
 
-        image_msg = self.images.pop(key)
-        gt_msg = self.truth.pop(key)
+        self.predictions[key] = get_boxes(msg)
+        self.try_match(key)
 
-        image = image_to_bgr(image_msg)
-        ground_truth = gt_boxes(gt_msg)
-
-        results = self.model.predict(
-            source=image,
-            conf=CONFIDENCE,
-            imgsz=IMAGE_SIZE,
-            classes=[0, 1, 2], device=0,
-            verbose=False,
+        self.trim_cache(
+            self.predictions,
+            "pred_evicted",
         )
 
-        predictions = []
+    def on_gt(self, msg, camera):
+        self.camera_stats[camera]["gt_received"] += 1
 
-        if results and results[0].boxes is not None:
-            predictions = (
-                results[0]
-                .boxes.xyxy.cpu().numpy()
-                .astype(np.float32)
-                .reshape(-1, 4)
-            )
+        key = (camera, timestamp(msg))
+
+        if key in self.evaluated:
+            return
+
+        self.truth[key] = get_boxes(msg)
+        self.try_match(key)
+
+        self.trim_cache(
+            self.truth,
+            "gt_evicted",
+        )
+
+    def trim_cache(self, cache, stat_name):
+        while len(cache) > MAX_CACHE:
+            key, _ = cache.popitem(last=False)
+            camera = key[0]
+
+            self.camera_stats[camera][stat_name] += 1
+
+    def try_match(self, key):
+        if key not in self.predictions:
+            return
+
+        if key not in self.truth:
+            return
+
+        predictions = self.predictions.pop(key)
+        ground_truth = self.truth.pop(key)
 
         tp, fp, fn, ious = match_boxes(
             predictions,
             ground_truth,
         )
+
+        self.evaluated.add(key)
 
         self.tp += tp
         self.fp += fp
@@ -240,7 +227,8 @@ class AccuracyBenchmark(Node):
 
         self.gt_count += len(ground_truth)
         self.frame_count += 1
-        self.matched_ious.extend(ious)
+
+        self.iou_sum += sum(ious)
 
         camera = key[0]
         stats = self.camera_stats[camera]
@@ -253,7 +241,8 @@ class AccuracyBenchmark(Node):
         if self.frame_count % 30 == 0:
             print(
                 f"Processed {self.frame_count} frames | "
-                f"GT instances: {self.gt_count}"
+                f"GT instances: {self.gt_count}",
+                flush=True,
             )
 
     def report(self):
@@ -270,15 +259,16 @@ class AccuracyBenchmark(Node):
         )
 
         mean_iou = (
-            float(np.mean(self.matched_ious))
-            if self.matched_ious
+            self.iou_sum / self.tp
+            if self.tp
             else 0.0
         )
 
         print("\n" + "=" * 50)
-        print("YOLO11m CONE ACCURACY BENCHMARK")
+        print("LIVE YOLO CONE ACCURACY BENCHMARK")
         print("=" * 50)
 
+        print(f"IoU threshold: {IOU_THRESHOLD}")
         print(f"Frames evaluated: {self.frame_count}")
         print(f"GT cone instances: {self.gt_count}")
         print(f"True positives: {self.tp}")
@@ -305,14 +295,50 @@ class AccuracyBenchmark(Node):
                 if total_pred else 0.0
             )
 
+            pending_pred = sum(
+                1 for key in self.predictions
+                if key[0] == camera
+            )
+
+            pending_gt = sum(
+                1 for key in self.truth
+                if key[0] == camera
+            )
+
             print(
-                f"{camera}: "
+                f"\n{camera}: "
                 f"frames={stats['frames']}, "
                 f"recall={camera_recall * 100:.2f}%, "
                 f"FDR={camera_fdr * 100:.2f}%"
             )
 
-        enough_data = self.gt_count >= MIN_GT_INSTANCES
+            print(
+                f"  Predictions received: "
+                f"{stats['pred_received']}"
+            )
+
+            print(
+                f"  Ground truth received: "
+                f"{stats['gt_received']}"
+            )
+
+            print(
+                f"  Unmatched predictions: "
+                f"{stats['pred_evicted'] + pending_pred}"
+            )
+
+            print(
+                f"  Unmatched ground truth frames: "
+                f"{stats['gt_evicted'] + pending_gt}"
+            )
+
+        enough_data = (
+            self.gt_count >= MIN_GT_INSTANCES
+            and all(
+                stats["frames"] > 0
+                for stats in self.camera_stats.values()
+            )
+        )
 
         passed = (
             enough_data
@@ -322,13 +348,19 @@ class AccuracyBenchmark(Node):
 
         print("\n" + "=" * 50)
 
-        if not enough_data:
+        if self.frame_count == 0:
+            print("INCOMPLETE: no synchronized frames.")
+            print("Check perception topics and timestamps.")
+
+        elif not enough_data:
             print(
-                "INCOMPLETE: fewer than "
-                f"{MIN_GT_INSTANCES} GT instances"
+                "INCOMPLETE: insufficient GT instances "
+                "or missing camera data."
             )
+
         elif passed:
             print("PASS")
+
         else:
             print("FAIL")
 
@@ -346,11 +378,15 @@ def main():
 
     args = parser.parse_args()
 
+    if args.seconds <= 0:
+        parser.error("--seconds must be positive")
+
     rclpy.init()
     node = AccuracyBenchmark()
 
     print(
-        f"Running benchmark for {args.seconds:.0f} seconds..."
+        f"Running benchmark for "
+        f"{args.seconds:.0f} seconds..."
     )
 
     start = time.monotonic()
@@ -371,9 +407,10 @@ def main():
     finally:
         node.report()
         node.destroy_node()
-        rclpy.shutdown()
+
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":
     main()
-

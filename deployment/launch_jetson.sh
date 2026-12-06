@@ -26,7 +26,22 @@ case "$MODE" in
         ;;
 esac
 
-# Start TCP receiver
+# Accuracy uses the running perception pipeline.
+# Do not start another TCP receiver or YOLO detector.
+if [ "$MODE" = "accuracy" ]; then
+
+    source "$YOLO_ENV/bin/activate"
+
+    echo "Starting live accuracy benchmark..."
+    echo "Keep perception running in another terminal."
+
+    exec python \
+        autonomous_drive_stack/perception/benchmarking/accuracy_benchmark.py \
+        --seconds "$SECONDS_TO_RUN"
+
+fi
+
+# Start TCP receiver for perception or performance
 /usr/bin/python3 \
     autonomous_drive_stack/networking/ros2_tcp_bridge.py \
     receive --host "$SIM_IP" &
@@ -53,11 +68,6 @@ case "$MODE" in
 
     perception)
         python autonomous_drive_stack/perception/launch_perception.py
-        ;;
-
-    accuracy)
-        python autonomous_drive_stack/perception/benchmarking/accuracy_benchmark.py \
-            --seconds "$SECONDS_TO_RUN"
         ;;
 
     performance)
