@@ -10,22 +10,29 @@ Navigate to the repository:
 cd ~/MilaMonorepo
 ```
 
-Local:
+Local (your own Linux computer):
+
 ```bash
 bash deployment/launch_simulation.sh local
 ```
 
 Remote (Tom):
+
 ```bash
 bash deployment/launch_simulation.sh remote t
 ```
 
 Remote (Nicolas):
+
 ```bash
 bash deployment/launch_simulation.sh remote n
 ```
 
+For remote simulation, connect through WebRTC.
+
 Open `benchmarking.usd`, allow Python scripts, and press Play.
+
+For local simulation, save the simulation IP printed in the terminal.
 
 ## 2. Launch Perception (Jetson AGX)
 
@@ -35,11 +42,19 @@ Navigate to the repository:
 cd ~/MilaMonorepo-cameras
 ```
 
-Launch perception:
+Remote simulation:
 
 ```bash
 bash deployment/launch_jetson.sh perception
 ```
+
+Local simulation:
+
+```bash
+SIM_IP=YOUR_SIM_IP bash deployment/launch_jetson.sh perception
+```
+
+Replace `YOUR_SIM_IP` with the simulation computer's printed Tailscale IP.
 
 Viewer: http://100.107.219.14:8765
 
@@ -48,24 +63,56 @@ Viewer: http://100.107.219.14:8765
 
 ## 3. Accuracy Benchmark (Jetson AGX)
 
+Keep perception running and open a **new AGX terminal**:
+
 ```bash
+cd ~/MilaMonorepo-cameras
 bash deployment/launch_jetson.sh accuracy 60
 ```
 
-Measures recall, false detection rate, and IoU.
+Measures:
+
+- True positives, false positives, and false negatives
+- Recall
+- False discovery rate
+- Mean matched IoU
+- Per-camera and overall accuracy
+- PASS, FAIL, or INCOMPLETE
+
+The accuracy benchmark uses the existing perception detections without launching another detector. The camera viewer remains running during benchmarking.
 
 ## 4. Performance Benchmark (Jetson AGX)
+
+Stop perception with `Ctrl+C` and ensure the accuracy benchmark has finished before launching the performance benchmark.
+
+Remote simulation:
 
 ```bash
 bash deployment/launch_jetson.sh performance 60
 ```
 
-Measures FPS, inference latency, GPU utilization, and memory usage.
+Local simulation:
+
+```bash
+SIM_IP=YOUR_SIM_IP bash deployment/launch_jetson.sh performance 60
+```
+
+Measures:
+
+- FPS
+- Inference latency
+- GPU utilization
+- GPU memory usage
 
 ## Important Notes
 
-- Stop the current Jetson launcher with `Ctrl+C` before switching modes to avoid running multiple detectors.
-- Keep Isaac Sim running and playing during benchmarking.
+- Keep Isaac Sim running and playing throughout benchmarking.
+- Keep perception running during accuracy benchmarking.
+- Stop perception before starting performance benchmarking to avoid running multiple detectors and TCP receivers.
 - `60` is the benchmark duration in seconds.
-- Benchmarks currently use the single-image TensorRT engine.
-- Restart perception after benchmarking to reopen the viewer.
+- Accuracy benchmarking uses the active perception detector.
+- Performance benchmarking uses the standalone single-image TensorRT engine.
+- Restart perception after performance benchmarking to reopen the viewer.
+- Local simulation requires Isaac Sim installed on your own Linux computer.
+- Isaac Sim defaults to `/opt/isaacsim`. If installed elsewhere, specify the installation directory using `ISAAC_PATH`.
+- If Isaac Sim fails to initialize the GPU, run `nvidia-smi` on the simulation computer to check the NVIDIA driver.
