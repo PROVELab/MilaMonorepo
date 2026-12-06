@@ -14,6 +14,8 @@ if(CMAKE_VITALS_ESP_BUILD)
         "telemTX/*.cpp"
         "LoraCommon/*.c"
         "LoraCommon/*.cpp"
+        "listenCAN/main.c"
+        "listenCAN/can_rx.cpp"   # file containing receiveMSG()
         # "LoraCommon/Driver/*.c"
         # "LoraCommon/Driver/*.cpp"
     )
@@ -173,12 +175,20 @@ if(CMAKE_TELEM_SIMPLE_TRANSMIT)
 endif()
 
 if(CMAKE_ESP_LISTEN_BUILD)
+    file(GLOB LISTEN_SRC_FILES
+        "listenCAN/*.cpp"
+    )
     set(SRC_FILES
-        "listenCAN/main.c"
+        ${LISTEN_SRC_FILES}
+#        "listenCAN/main.cpp"
         "pecan/common.c"
         "pecan/espSpecific.c"
         "pecan/vitalsInit.c"
         "espBase/debug_esp.c"
+      
+#        "listenCAN/can_rx.cpp"
+
+
     )
 endif()
 

@@ -64,8 +64,8 @@ void checkBusStatus(void* pvParameters) {
         }
     }
 }
-#define defaultTxPin GPIO_NUM_33
-#define defaultRxPin GPIO_NUM_32
+#define defaultTxPin GPIO_NUM_16
+#define defaultRxPin GPIO_NUM_17
 
 // Initialize Can for esps, also give logic for starting and restarting bus based on alerts
 void pecan_CanInit(pecanInit config) {

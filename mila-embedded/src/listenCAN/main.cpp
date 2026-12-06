@@ -1,42 +1,33 @@
-#include "driver/gpio.h"
 #include "driver/twai.h"
-#include "esp_system.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
-#include <stdio.h>
-#include <string.h>
+
 
 #include "esp_log.h"
-
+#include "can_rx.h"
 #include "../espBase/debug_esp.h" //for checking and restarting CAN bus
 #include "../pecan/pecan.h"       //helper code for CAN stuff
 #include "../programConstants.h"  //Constants
+#include "bms_DATA.hpp"
 
 StaticTask_t receiveMSG_Buffer;
 StackType_t receiveMSG_Stack[STACK_SIZE];
 
-// recv Can messages
-void receiveMSG(void* pvParameters) {
-    // an array for matching received Can Packet's ID's to their handling functions. MAX length set to 20 by default
-    // initialized to default values
-    PCANListenParamsCollection plpc = {
-        .arr = {{0}},
-        .defaultHandler = defaultPacketRecv,
-        .size = 0,
-    };
+// Prints one CSV line the first time each ID is seen
 
-    for (;;) { waitPackets(&plpc); 
-    ESP_LOGI("main", "loop");
-    }
-}
 
-void app_main(void) {
-    vTaskDelay(pdMS_TO_TICKS(1000));
+
+extern "C" void app_main(void) {
+    //vTaskDelay(pdMS_TO_TICKS(10000));
+   
+
+
     base_ESP_init();
-    pecanInit config = {.nodeId = vitalsID, .pin1 = defaultPin, .pin2 = defaultPin};
+    pecanInit config = {.nodeId = vitalsID, .pin1 = 16, .pin2 = 17};
     pecan_CanInit(config);
+
+    xTaskCreate(bmsPrintTask, "bmsPrint", 4096, NULL, 1, NULL);
+
     xTaskCreateStaticPinnedToCore( // receives CAN Messages
         receiveMSG,                                              /* Function that implements the task. */
         "msgreceive",                                            /* Text name for the task. */
@@ -47,4 +38,5 @@ void app_main(void) {
         receiveMSG_Stack,                                /* Array to use as the task's stack. */
         &receiveMSG_Buffer,                              /* Variable to hold the task's data structure. */
         tskNO_AFFINITY);
+
 }

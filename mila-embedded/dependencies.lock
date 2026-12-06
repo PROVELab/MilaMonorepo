@@ -188,5 +188,5 @@ direct_dependencies:
 - espp/i2c
 - espp/icm20948
 manifest_hash: 8bdbbc6ffb78bb133dfa98c6c545b4ae0ab51b6ee9d78ab9ef667ecdbd401930
-target: esp32
+target: esp32c6
 version: 2.0.0
