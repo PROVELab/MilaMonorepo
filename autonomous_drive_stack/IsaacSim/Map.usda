@@ -7,8 +7,8 @@
                 double radius = 5.248652648925781
             }
             dictionary Perspective = {
-                double3 position = (14.645802135083905, 26.373751750216755, 9.028684234048566)
-                double3 target = (110.63265047455045, -70.39022578770218, -21.28190852832508)
+                double3 position = (15.453811291152375, 31.50442855660949, 13.781680871539594)
+                double3 target = (51.431562751439905, -95.76758613344938, -30.97220290746118)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -3949,9 +3949,9 @@ over "OmniverseKit_Persp" (
     float focalLength = 18.147562
     float focusDistance = 400
     custom uniform vector3d omni:kit:centerOfInterest = (0, 0, -139.62619538148664)
-    float3 xformOp:rotateXYZ = (77.46219, -1.227694e-12, -135.231)
+    float3 xformOp:rotateXYZ = (71.30524, -1.2706316e-12, -164.21526)
     float3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (14.645802135083905, 26.373751750216755, 9.028684234048566)
+    double3 xformOp:translate = (15.453811291152375, 31.50442855660949, 13.781680871539594)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
 }
 
