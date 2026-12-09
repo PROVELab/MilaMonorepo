@@ -32,7 +32,11 @@ private:
         rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr camera_info;
     };
 
-    void onPointCloud(const sensor_msgs::msg::PointCloud2& cloud);
+    // Keep image/detection callbacks responsive while the expensive point-cloud
+    // projection runs.  The next processing tick takes only the newest cloud,
+    // intentionally dropping stale scans instead of accumulating latency.
+    void onPointCloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud);
+    void fusePointCloud(const sensor_msgs::msg::PointCloud2& cloud);
 
     std::array<CameraCtx, 3> cameras_;
     double max_time_difference_;
@@ -40,6 +44,8 @@ private:
     std::string lidar_frame_;
     double lane_object_dimension_;
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr point_cloud_;
+    rclcpp::TimerBase::SharedPtr cloud_timer_;
+    sensor_msgs::msg::PointCloud2::ConstSharedPtr latest_cloud_;
     rclcpp::Publisher<vision_msgs::msg::Detection3DArray>::SharedPtr fusion_publisher_;
 };
 

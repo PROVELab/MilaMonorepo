@@ -35,6 +35,20 @@ REQUIRED_CONTROLLER_ATTRIBUTES = (
 )
 
 
+def hold_vehicle(vehicle: Usd.Prim) -> None:
+    """Start in a safe stationary state until the live controller is added."""
+    commands = {
+        "physxVehicleController:steer": 0.0,
+        "physxVehicleController:accelerator": 0.0,
+        "physxVehicleController:brake0": 1.0,
+        "physxVehicleController:brake1": 1.0,
+    }
+    for name, value in commands.items():
+        attribute = vehicle.GetAttribute(name)
+        if attribute.IsValid():
+            attribute.Set(value)
+
+
 def fail(message: str) -> None:
     raise RuntimeError(f"Physics vehicle setup: {message}")
 
@@ -95,6 +109,7 @@ def main() -> None:
     # Start the physical chassis exactly where the current rendered sensor rig
     # is parked.  Thereafter the rig follows the chassis, not vice versa.
     set_world_transform(vehicle, world_transform(legacy_rig))
+    hold_vehicle(vehicle)
     bodies, collisions = disable_legacy_physics(legacy_rig)
 
     def sync_sensor_rig(_event) -> None:
@@ -104,6 +119,9 @@ def main() -> None:
         current_vehicle = current_stage.GetPrimAtPath(PHYSX_VEHICLE_PATH)
         current_rig = current_stage.GetPrimAtPath(LEGACY_SENSOR_RIG_PATH)
         if current_vehicle.IsValid() and current_rig.IsValid():
+            # Keep the imported asset safely parked until the path-to-PhysX
+            # controller deliberately takes ownership of these attributes.
+            hold_vehicle(current_vehicle)
             set_world_transform(current_rig, world_transform(current_vehicle))
 
     old_subscription = getattr(builtins, "prove_physics_sensor_rig_subscription", None)
@@ -129,6 +147,7 @@ def main() -> None:
     print(f"  Sensor rig:    {LEGACY_SENSOR_RIG_PATH} (following chassis)")
     print(f"  Disabled:      {bodies} legacy rigid body/bodies, {collisions} collision shape(s)")
     print(f"  Saved stage:   {output_path}")
+    print("The chassis is held on both brakes until a controller takes ownership.")
     print("Press Play, then run setup_localization_publishers.py to attach truth/IMU to the PhysX chassis.")
 
 

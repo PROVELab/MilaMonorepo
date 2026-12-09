@@ -144,6 +144,7 @@ target_link_libraries(mila_map_goal_to_ouster PRIVATE
     prove_planner
     rclcpp::rclcpp
     ${geometry_msgs_TARGETS}
+    ${nav_msgs_TARGETS}
     ${std_msgs_TARGETS}
 )
 

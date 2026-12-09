@@ -27,10 +27,22 @@
   </imu>
 
   <magnetometer>
+    <!-- ENU field matching localization/include/loc/config.hpp. -->
+    <world_field_x_t>0.00000487</world_field_x_t>
+    <world_field_y_t>0.00002375</world_field_y_t>
+    <world_field_z_t>-0.00004029</world_field_z_t>
+
     <!-- Magnetic-field white-noise standard deviation, in tesla -->
     <white_noise_std_t>
       0.00000004
     </white_noise_std_t>
+
+    <!-- A calibrated simulation: the filter is not given unknown fixed bias. -->
+    <hard_iron_bias_std_t>0.0</hard_iron_bias_std_t>
+    <soft_iron_scale_std>0.0</soft_iron_scale_std>
+    <soft_iron_cross_axis_std>0.0</soft_iron_cross_axis_std>
+    <random_seed>17</random_seed>
+    <mag_rate_hz>0.0</mag_rate_hz>
   </magnetometer>
 
 </sensor_simulation>

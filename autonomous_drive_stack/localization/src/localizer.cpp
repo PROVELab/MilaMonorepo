@@ -230,12 +230,15 @@ GpsInnovations Localizer::on_gps(const GpsFix& fix) {
     const NominalState& x = eskf_.x();
     const Mat3 R = x.R.rotation();
     const Vec3& l = cfg_.gps_antenna;
+    const Vec3 predicted = x.p + R * l;
     Mat3xN H = Mat3xN::Zero();
     H.block<3, 3>(0, kP).setIdentity();
     H.block<3, 3>(0, kTh) = -R * manif::skew(l);
     const Scalar sh = std::max(fix.h_acc, cfg_.gps_pos_sigma_floor);
     const Scalar sv = std::max(fix.v_acc, cfg_.gps_pos_sigma_floor);
-    out.pos = correct<3>(fix.t, Sensor::GpsPos, Vec3(z - (x.p + R * l)), H, diag3(sh, sh, sv));
+    out.pos = correct<3>(fix.t, Sensor::GpsPos, Vec3(z - predicted), H, diag3(sh, sh, sv));
+    out.pos->measurement = {z.x(), z.y(), z.z()};
+    out.pos->predicted = {predicted.x(), predicted.y(), predicted.z()};
   }
 #endif
 #if LOC_USE_GPS_VEL
@@ -244,13 +247,16 @@ GpsInnovations Localizer::on_gps(const GpsFix& fix) {
     const Mat3 R = x.R.rotation();
     const Vec3& l = cfg_.gps_antenna;
     const Vec3 lever_vel = (w_held_ - x.bg).cross(l);  // antenna velocity from rotation
+    const Vec3 predicted = x.v + R * lever_vel;
     Mat3xN H = Mat3xN::Zero();
     H.block<3, 3>(0, kV).setIdentity();
     H.block<3, 3>(0, kTh) = -R * manif::skew(lever_vel);
     H.block<3, 3>(0, kBg) = R * manif::skew(l);
     const Scalar s = std::max(fix.s_acc, cfg_.gps_vel_sigma_floor);
-    out.vel = correct<3>(fix.t, Sensor::GpsVel, Vec3(fix.vel_enu - (x.v + R * lever_vel)), H,
+    out.vel = correct<3>(fix.t, Sensor::GpsVel, Vec3(fix.vel_enu - predicted), H,
                          diag3(s, s, s));
+    out.vel->measurement = {fix.vel_enu.x(), fix.vel_enu.y(), fix.vel_enu.z()};
+    out.vel->predicted = {predicted.x(), predicted.y(), predicted.z()};
   }
 #endif
   return out;

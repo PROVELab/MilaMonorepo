@@ -4,7 +4,6 @@ Everything that will run on the AGX Orin, or is part of Isaac Sim Simulation bel
 
 A modular C++ autonomy stack featuring real-time Ouster LiDAR integration, point cloud processing, and sensor capture/playback capabilities.
 
-<<<<<<< HEAD
 For the tested remote Isaac Sim + Tailscale/WebRTC workflow without a system
 ROS installation, follow the [Pixi ROS setup and fusion test guide](sensorFusion/README.md).
 It includes the project-specific ROS Jazzy environment, build, cone detector,
@@ -16,11 +15,9 @@ components live in `lidar/` and `sensorFusion/`, each with its own `src/` and
 point. All C++ targets are built by this directory's `CMakeLists.txt`.
 See [the perception connection map](perception/README.md#connection-to-lidar-and-sensor-fusion)
 for message interfaces and the current runtime wiring.
-=======
 The [path creation planner](pathCreation/README.md) can be built independently
 of the Ouster SDK. Its README describes the occupancy-grid input, path output,
 vehicle configuration, and the remaining perception and controls integration.
->>>>>>> review-pr-43
 
 ---
 

@@ -47,14 +47,19 @@ gtest_discover_tests(test_localizer)
 # ROS 2 transport adapter. The core filter remains transport-independent.
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 add_executable(mila_localization_ros src/RosLocalizationNode.cpp)
 target_compile_features(mila_localization_ros PRIVATE cxx_std_23)
 target_link_libraries(mila_localization_ros PRIVATE
-  loc_f64
+  # The ROS adapter receives the simulated /mag stream as well as IMU/GPS.
+  # Keep this capability in the production transport target; deployments that
+  # have no magnetometer simply receive no magnetic corrections.
+  loc_all
   rclcpp::rclcpp
   ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   ${std_msgs_TARGETS}
 )

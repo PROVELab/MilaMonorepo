@@ -63,6 +63,10 @@ struct Innovation {
   Scalar gate = 0;  // rejected if nis > gate
   bool accepted = false;
   std::array<Scalar, 3> y{};  // z - h(x), first `dim` entries valid
+  // For GPS diagnostics, the absolute measurement z and prediction h(x) in
+  // ENU.  Other sensors leave these zero; `y` remains the generic API.
+  std::array<Scalar, 3> measurement{};
+  std::array<Scalar, 3> predicted{};
 };
 
 struct GpsInnovations {
@@ -95,6 +99,11 @@ class Localizer {
   void set_datum(double lat_deg, double lon_deg, double alt_m);
 
   void on_imu(double t, const Vec3& accel_mps2, const Vec3& gyro_rps);  // IMU frame
+  void set_max_imu_gap_s(double seconds) { cfg_.max_imu_gap_s = seconds; }
+  // Simulation may need a lower course-speed threshold than the real vehicle:
+  // the Isaac controller deliberately accelerates gently.
+  void set_heading_init_min_speed(Scalar speed) { cfg_.heading_init_min_speed = speed; }
+  void set_gps_antenna(const Vec3& position_body_m) { cfg_.gps_antenna = position_body_m; }
   GpsInnovations on_gps(const GpsFix& fix);
   std::optional<Innovation> on_wheel_rpm(double t, Scalar motor_rpm);
   std::optional<Innovation> on_steering(double t, Scalar road_wheel_angle_rad);

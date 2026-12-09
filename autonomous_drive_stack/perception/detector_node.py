@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, Optional
 import torch
 import numpy as np
 import rclpy
@@ -63,6 +63,10 @@ class DetectorNode(Node):
         self.declare_parameter('device', 'cuda:0' if torch.cuda.is_available() else 'cpu')
         self.declare_parameter('frame_skip', 1)  # 1 = process every frame
         self.declare_parameter('use_tensorrt', False)
+        # Run inference from a latest-frame worker rather than from the image
+        # callback.  A slow model must drop obsolete camera frames; otherwise
+        # its detection timestamp can trail Isaac Sim by several seconds.
+        self.declare_parameter('latest_frame_only', True)
 
         # Camera list is parsed from flat params to keep the YAML simple:
         # cameras.front.image_topic, cameras.front.frame_id, ...
@@ -80,6 +84,7 @@ class DetectorNode(Node):
         self.device = self.get_parameter('device').value
         self.frame_skip = max(1, int(self.get_parameter('frame_skip').value))
         self.use_trt = bool(self.get_parameter('use_tensorrt').value)
+        self.latest_frame_only = bool(self.get_parameter('latest_frame_only').value)
 
         # ---- Model ----------------------------------------------------------
         global _YOLO
@@ -120,6 +125,9 @@ class DetectorNode(Node):
         self.cameras: Dict[str, CameraCfg] = {}
         self.frame_count: Dict[str, int] = {}
         self.publishers_: Dict[str, rclpy.publisher.Publisher] = {}
+        self._latest_frames: Dict[str, Optional[Image]] = {}
+        self._camera_order = ('front', 'left', 'right')
+        self._next_camera = 0
 
         for name in ('front', 'left', 'right'):
             topic = self.get_parameter(f'cameras.{name}.image_topic').value
@@ -127,6 +135,7 @@ class DetectorNode(Node):
             cfg = CameraCfg(name=name, image_topic=topic, frame_id=frame)
             self.cameras[name] = cfg
             self.frame_count[name] = 0
+            self._latest_frames[name] = None
 
             det_topic = f'/detections/{name}'
             self.publishers_[name] = self.create_publisher(
@@ -144,13 +153,38 @@ class DetectorNode(Node):
         self._last_log = time.time()
         self._det_counts: Dict[str, int] = {n: 0 for n in self.cameras}
         self.create_timer(5.0, self._log_stats)
+        # This callback and the subscriptions run in the node's normal
+        # executor.  Inference is still single-threaded (the model is shared),
+        # but image callbacks remain short and overwrite stale pending frames.
+        self.create_timer(0.01, self._process_latest_frame)
 
     # ------------------------------------------------------------------ cb --
     def _on_image(self, cam_name: str, msg: Image) -> None:
-        """Handle one incoming image frame."""
+        """Keep just the newest accepted frame for this camera."""
         self.frame_count[cam_name] += 1
         if self.frame_count[cam_name] % self.frame_skip != 0:
             return
+
+        if self.latest_frame_only:
+            self._latest_frames[cam_name] = msg
+            return
+        self._infer_and_publish(cam_name, msg)
+
+    def _process_latest_frame(self) -> None:
+        """Run one inference, preferring the next camera in round-robin order."""
+        for offset in range(len(self._camera_order)):
+            index = (self._next_camera + offset) % len(self._camera_order)
+            cam_name = self._camera_order[index]
+            msg = self._latest_frames[cam_name]
+            if msg is None:
+                continue
+            self._latest_frames[cam_name] = None
+            self._next_camera = (index + 1) % len(self._camera_order)
+            self._infer_and_publish(cam_name, msg)
+            return
+
+    def _infer_and_publish(self, cam_name: str, msg: Image) -> None:
+        """Convert one image, run YOLO, and publish its timestamped detections."""
 
         try:
             # bgr8 so OpenCV / YOLO both work natively

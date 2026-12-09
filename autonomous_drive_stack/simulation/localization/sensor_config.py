@@ -56,13 +56,18 @@ IMU_DEFAULTS = {
 }
 
 MAG_DEFAULTS = {
-    "world_field_x_t": 0.000020,
-    "world_field_y_t": 0.000008,
-    "world_field_z_t": -0.000042,
+    # ENU field at the datum used by loc::Config: 11.6 deg east declination,
+    # 59 deg down inclination.  Keep this in lockstep with config.hpp.
+    "world_field_x_t": 0.00000487,
+    "world_field_y_t": 0.00002375,
+    "world_field_z_t": -0.00004029,
     "white_noise_std_t": 0.00000004,
-    "hard_iron_bias_std_t": 0.000002,
-    "soft_iron_scale_std": 0.03,
-    "soft_iron_cross_axis_std": 0.01,
+    # The primary filter receives raw magnetometer data but has no simulated
+    # hard/soft-iron calibration supplied to it.  Do not inject an unknown
+    # fixed distortion here; that would look exactly like a false yaw.
+    "hard_iron_bias_std_t": 0.0,
+    "soft_iron_scale_std": 0.0,
+    "soft_iron_cross_axis_std": 0.0,
     "random_seed": 17,
     "mag_rate_hz": 0.0,
 }

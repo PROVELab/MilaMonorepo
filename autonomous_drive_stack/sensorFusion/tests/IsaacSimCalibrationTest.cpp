@@ -9,17 +9,17 @@ void require(bool value, const char* message) {
 }
 
 int main() {
-    // Reference values independently extracted with USD XformCache and
-    // inspect_isaac_frames.py, including parent scale and sensor origin offset.
+    // Reference values independently extracted from mila_calibrated.usda with
+    // USD XformCache and inspect_isaac_frames.py.
     const std::array<Eigen::Vector3d, 3> camera_origins{{
-        {-0.53527146232120959, 0.003068154065246631, -0.1529721269485611},
-        {-0.44596583411963664, -0.1590114261047324, -0.15261513452073938},
-        {-0.48433755382822952, 0.14776873400428769, -0.15903313157689913},
+        {0.20504325901912845, 0.003068154041837603, -0.0052354372816745265},
+        {0.30729508199865685, 0.0883537362498915, 0.04579309046420099},
+        {0.3142703615321021, -0.054173822813814936, -0.047538905127371356},
     }};
     std::array<Eigen::Matrix3d, 3> expected;
-    expected[0] << -0.054819195842745062, 0.99849629732270651, 2.2204460492503123e-16, -2.2204460492503123e-16, 4.4408920985006247e-16, -1, -0.99849629732270651, -0.054819195842744903, 4.4408920985006247e-16;
-    expected[1] << -0.96827221487142978, 0.24876015902967022, -0.023818085303163528, 0.023766094459910316, -0.0032126765441038421, -0.99971238437039756, -0.24876513152388996, -0.96855978751389216, -0.0028013120043364199;
-    expected[2] << 0.63803697451487984, 0.77000572670071654, 7.2719608112947753e-15, 1.6653345369377352e-15, 8.21565038222616e-15, -1, -0.77000572670071654, 0.63803697451488006, 3.9968028886505643e-15;
+    expected[0] << 0.03042749312778259, -0.9995369766356614, 4.996003610813204e-16, 1.609823385706477e-15, -4.440892098500626e-16, -1.0, 0.9995369766356614, 0.0304274931277827, 1.7763568394002505e-15;
+    expected[1] << 0.975684269776352, 0.21862165219008664, 0.015645411616941923, 0.008799191767746212, 0.03225404384477226, -0.9994409691822194, -0.21900406374134063, 0.975276499178226, 0.029546069373818984;
+    expected[2] << -0.8566671612855667, -0.5158695327066031, 7.438494264988552e-15, -4.440892098500628e-15, -7.216449660063519e-15, -1.0, 0.5158695327066029, -0.8566671612855666, 3.774758283725532e-15;
     const CameraCalibration camera{100, 100, 100, 100, 200, 200};
     for (std::size_t i = 0; i < 3; ++i) {
         const auto transform = mila::sensor_fusion::isaacSimCameraExtrinsic(i);
@@ -44,8 +44,8 @@ int main() {
         pixel = projectPoint({float(down.x()), float(down.y()), float(down.z())}, camera, transform);
         require(pixel && std::abs(pixel->v - 120) < 1e-4, "optical +Y must move pixel down");
     }
-    // The scene's car forward direction is approximately -LiDAR X.
-    require(expected[0](2, 0) < -0.99, "front camera must look along negative LiDAR X");
+    // The PhysX Mila drives toward +LiDAR X, and Front was mounted forward.
+    require(expected[0](2, 0) > 0.99, "front camera must look along positive LiDAR X");
     bool rejected = false;
     try { mila::sensor_fusion::isaacSimCameraExtrinsic(3); }
     catch (const std::out_of_range&) { rejected = true; }

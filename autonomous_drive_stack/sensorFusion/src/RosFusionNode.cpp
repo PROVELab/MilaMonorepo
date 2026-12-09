@@ -3,6 +3,7 @@
 #include "sensorFusion/IsaacSimCalibration.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -92,14 +93,25 @@ RosFusionNode::RosFusionNode(const rclcpp::NodeOptions& options)
                 cameras_[i].calibrated = true;
             });
     }
+    // Projection is expensive enough that processing every received RTX scan
+    // adds seconds of latency.  Preserve just the most recent unread scan.
     point_cloud_ = create_subscription<sensor_msgs::msg::PointCloud2>(
-        lidar_topic, rclcpp::SensorDataQoS(),
-        [this](const sensor_msgs::msg::PointCloud2& cloud) { onPointCloud(cloud); });
+        lidar_topic, rclcpp::SensorDataQoS().keep_last(1),
+        [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud) { onPointCloud(std::move(cloud)); });
+    cloud_timer_ = create_wall_timer(std::chrono::milliseconds(10), [this] {
+        if (!latest_cloud_) return;
+        auto cloud = std::move(latest_cloud_);
+        fusePointCloud(*cloud);
+    });
     RCLCPP_INFO(get_logger(), "Fusion: %s + camera detections -> %s",
         lidar_topic.c_str(), output_topic.c_str());
 }
 
-void RosFusionNode::onPointCloud(const sensor_msgs::msg::PointCloud2& cloud) {
+void RosFusionNode::onPointCloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud) {
+    latest_cloud_ = std::move(cloud);
+}
+
+void RosFusionNode::fusePointCloud(const sensor_msgs::msg::PointCloud2& cloud) {
     // Output positions remain in this frame; no map/base_link transform is applied.
     if (cloud.header.frame_id != lidar_frame_) {
         RCLCPP_WARN(get_logger(), "Cloud frame '%s' does not match calibrated LiDAR frame '%s'",

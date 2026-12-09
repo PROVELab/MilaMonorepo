@@ -19,11 +19,11 @@ SSH_IDENTITY_FILE=""
 # Optional SSH flags, for example: '-J bastion.example -o ConnectTimeout=10'
 SSH_EXTRA_OPTIONS=""
 # With the default true, the launcher asks for a password at most once, then
-# the five sessions share an authenticated SSH connection for 10 minutes.
+# the launcher sessions share an authenticated SSH connection for 10 minutes.
 SSH_REUSE_CONNECTION="true"
-# %C is expanded by SSH to a safe, unique connection hash. The default is
-# appropriate on Linux; use an absolute writable local path if needed.
-SSH_CONTROL_PATH="${XDG_RUNTIME_DIR:-/tmp}/mila-fusion-ssh-%C"
+# A literal per-host local socket path. Keeping this literal lets the launcher
+# safely remove a stale socket before it opens the one shared SSH connection.
+SSH_CONTROL_PATH="${XDG_RUNTIME_DIR:-/tmp}/mila-fusion-ssh-${REMOTE_USER}-${REMOTE_HOST}-${REMOTE_SSH_PORT}"
 
 # All paths below are on the REMOTE 5070 machine, not the laptop. The default
 # home directory is derived from REMOTE_USER. Override REMOTE_HOME only if the
@@ -34,6 +34,22 @@ REMOTE_PERCEPTION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/percep
 PIXI_MANIFEST="${REMOTE_HOME}/mila-ros-env/pixi.toml"
 PIXI_COMMAND="pixi"
 REMOTE_FUSION_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_ros"
+
+# Sensor-frame convention for the Isaac scene currently in use.  All three
+# settings must describe the same LiDAR frame.  The legacy /Root/Car scene
+# uses Ouster with the vehicle pointing along -LiDAR X (yaw pi).  The PhysX
+# Mila vehicle's sensor suite publishes os1_lidar_link.  In the calibrated
+# mila_calibrated scene, vehicle-forward maps to +LiDAR Y (yaw +pi/2).
+# Uncomment the PhysX values when using mila_calibrated.
+FUSION_LIDAR_FRAME="Ouster"
+PATH_CREATION_LIDAR_FRAME="${FUSION_LIDAR_FRAME}"
+PATH_CREATION_BODY_TO_LIDAR_YAW_RAD="3.141592653589793"
+PATH_CREATION_REAR_AXLE_YAW_LIDAR_RAD="3.141592653589793"
+# PhysX Mila / mila_calibrated.usda:
+# FUSION_LIDAR_FRAME="os1_lidar_link"
+# PATH_CREATION_LIDAR_FRAME="${FUSION_LIDAR_FRAME}"
+# PATH_CREATION_BODY_TO_LIDAR_YAW_RAD="1.5707963267948966"
+# PATH_CREATION_REAR_AXLE_YAW_LIDAR_RAD="1.5707963267948966"
 DETECTOR_WEIGHTS="cone_v11m.pt"
 
 # Set true after this integration branch has been pulled and mila_object_grid
@@ -41,6 +57,43 @@ DETECTOR_WEIGHTS="cone_v11m.pt"
 # that runs the ROS object-grid node beside fusion.
 ENABLE_OBJECT_GRID="false"
 REMOTE_OBJECT_GRID_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_object_grid"
+
+# Local LiDAR-frame occupancy grid.  At 0.25 m/cell these values show a
+# 50 m x 50 m area: -25 m through +25 m on each axis, centred on the LiDAR.
+# This only changes the live grid/planner view; it does not change perception.
+OBJECT_GRID_WIDTH="200"
+OBJECT_GRID_HEIGHT="200"
+OBJECT_GRID_RESOLUTION="0.25"
+OBJECT_GRID_ORIGIN_X="-25.0"
+OBJECT_GRID_ORIGIN_Y="-25.0"
+
+# Starts a separate session that runs the PR 38 sensor adapters and the primary
+# localization filter: Isaac /imu -> /imu_noisy and /mag -> LiveLocalizer.
+# Isaac must also publish /ground_truth/odom for simulated GPS. This setting is
+# safe to leave on; the node waits silently until the scene publishes inputs.
+ENABLE_LOCALIZATION="true"
+REMOTE_LOCALIZATION_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/localization/mila_localization_ros"
+REMOTE_SIM_LOCALIZATION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/simulation/localization"
+# Isaac truth is injected as a simulated GPS measurement.  It must not claim
+# centimetre-level position/velocity accuracy while the IMU deliberately has
+# bias and noise; 0.10 m keeps it authoritative but admits normal PhysX
+# acceleration between fixes.  This affects simulation only.
+SIM_LOCALIZATION_GPS_SIGMA_M="0.10"
+# Isaac's low-throttle controller stays below the primary filter's 2 m/s
+# real-car heading-initialization threshold.  Use a straight GPS course at
+# this lower simulation-only speed to establish yaw before following a path.
+SIM_LOCALIZATION_HEADING_INIT_MIN_SPEED_MPS="0.50"
+
+# Starts one additional terminal for the route stack: waypoint manager,
+# map-to-Ouster goal transformer, live planner, and the browser viewer on 8766.
+# Point REMOTE_WAYPOINTS_FILE at your private route file on the 5070.
+ENABLE_PATH_PLANNING="false"
+REMOTE_PATH_CREATION_DIR="${REMOTE_HOME}/MilaMonorepo/autonomous_drive_stack/pathCreation"
+REMOTE_WAYPOINT_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_waypoint_goal_manager"
+REMOTE_MAP_GOAL_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_map_goal_to_ouster"
+REMOTE_LIVE_PLANNER_EXECUTABLE="${REMOTE_HOME}/mila-fusion-build/mila_path_creation_live_planner"
+REMOTE_WAYPOINTS_FILE="${REMOTE_HOME}/waypoints.yaml"
+OBJECT_GRID_VIEWER_PORT="8766"
 
 # Viewer mode: "cones" (default) overlays YOLO boxes; "lanes" starts the
 # existing front-camera CLRerNet node and shows its debug image in the browser.
