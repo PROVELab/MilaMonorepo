@@ -45,9 +45,9 @@ std::optional<ProjectedPoint> projectPoint(
 
 
 std::vector<ProjectedPoint> projectCloud(
-    const std::vector<Point3D>& lidarPoints, 
+    const std::vector<Point3D>& lidarPoints,
     const CameraCalibration& camera,
-    const RigidTransform& lidarToCamera) 
+    const RigidTransform& lidarToCamera)
     {
     std::vector<ProjectedPoint> output;
     output.reserve(lidarPoints.size());
