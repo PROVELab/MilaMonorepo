@@ -38,7 +38,7 @@ headers, e.g. `#include "loc/localizer.hpp"`.
 | `eskf.hpp`, `eskf.cpp` | The Kalman filter maths, nothing car-specific: move the estimate forward with each IMU sample, correct it with a measurement (skipping outliers), and fold the correction in. |
 | `localizer.hpp`, `localizer.cpp` | The car-specific layer: what each sensor should read, start-up (level the IMU, then find the heading), faults that should stop the car, and the output (position, lat/lon/alt, the error it believes it has). Needs readings in time order. |
 | `live_localizer.hpp`, `live_localizer.cpp` | What the car calls. On the car, readings arrive late and out of order (GPS ~50-100 ms late), so this holds them for 0.15 s, passes them to the localizer in time order, and predicts the output forward to "now". |
-| `test_localizer.cpp` | GoogleTest cases for the filter and live buffer, including IMU gaps, late readings, sensor faults, and initialization. See the standalone build instructions below for the test command. |`autonomous_drive_stack/`: `ctest --test-dir build/localization --output-on-failure` |
+| `test_localizer.cpp` | GoogleTest cases for the filter and live buffer, including IMU gaps, late readings, sensor faults, and initialization. See the standalone build instructions below for the test command. |
 | `replay.cpp` | Runs logged sensor data (CSV files) through the filter and writes its estimates (`_est.csv`) and every innovation (`_innov.csv`). Built three ways: `replay` (the car's settings), `replay_f32` (float, like the ESP32) and `replay_all` (every sensor compiled in, for comparisons). |
 | `sim_drive.py` | Makes a fake 150 s drive with exact ground truth and every sensor. `--stress` adds GPS outages and bad fixes; `--realistic` adds errors the filter doesn't model (timing, mounting, tyre slip). |
 | `evaluate.py` | Runs `sim_drive.py` and `replay` for each sensor combination and compares against the truth. Writes tables and plots to `results/`. Run from this folder after building: `python3 tools/evaluate.py` |
@@ -79,6 +79,7 @@ uses the configured antenna offset. Its GPS is derived from ground truth, so it
 does not provide an independent accuracy measurement. The probes do not publish
 a localization result or control the vehicle. Their diagnostic freshness
 thresholds are not vehicle safety requirements.
+
 ## Isaac Sim recording (2026-11-14)
 
 ![Isaac Sim error: IMU only vs GPS only vs fused](results/mila_20261114_error.png)
