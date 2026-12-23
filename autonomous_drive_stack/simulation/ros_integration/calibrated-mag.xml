@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sensor_simulation>
+  <magnetometer>
+    <world_field_x_t>0.000020</world_field_x_t>
+    <world_field_y_t>0.000008</world_field_y_t>
+    <world_field_z_t>-0.000042</world_field_z_t>
+    <white_noise_std_t>0.00000004</white_noise_std_t>
+    <hard_iron_bias_std_t>0</hard_iron_bias_std_t>
+    <soft_iron_scale_std>0</soft_iron_scale_std>
+    <soft_iron_cross_axis_std>0</soft_iron_cross_axis_std>
+  </magnetometer>
+</sensor_simulation>
