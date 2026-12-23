@@ -7,11 +7,14 @@ import omni.usd
 
 CAR_PATH = "/Mila/Mila_Root"
 
-ACCELERATOR = 0.50
+ACCELERATOR = 0.30
 STEER_AMOUNT = 0.7
 BRAKE_AMOUNT = 0.03
 
-STRAIGHT_SECONDS = 9
+# Allow stationary IMU alignment before the vehicle moves.
+STARTUP_DELAY_SECONDS = 5.0
+
+STRAIGHT_SECONDS = 3.0
 LEFT_SECONDS = 0
 BETWEEN_SECONDS = 0
 RIGHT_SECONDS = 0
@@ -116,7 +119,13 @@ def compute(db):
         return True
 
     state.elapsed += float(db.inputs.deltaTime)
-    t = state.elapsed
+
+    if state.elapsed < STARTUP_DELAY_SECONDS:
+        report_phase(state, "stationary alignment")
+        set_controls(state, 0.0, 0.0, 0.0)
+        return True
+
+    t = state.elapsed - STARTUP_DELAY_SECONDS
 
     left_start = STRAIGHT_SECONDS
     between_start = left_start + LEFT_SECONDS
