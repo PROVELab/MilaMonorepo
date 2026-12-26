@@ -1,373 +1,234 @@
-# Isaac Sim camera–LiDAR fusion: remote setup and testing
+# Camera–LiDAR fusion
 
-This guide records the setup used to run the camera detector, browser viewer,
-and basic C++ fusion node alongside a remotely accessed Isaac Sim instance.
-The remote machine had no system ROS installation at `/opt/ros`, so we used
-**ROS 2 Jazzy through Pixi/RoboStack in a user-local environment dedicated to
-this project**. That environment lives at `~/mila-ros-env`, outside the Git
-checkout; it does not require Docker or administrator access.
+`mila_ros` combines camera boxes, camera intrinsics, and LiDAR points into
+3D observations. Start with the C++ association tests for an offline demo,
+then use a recorded ROS bag to exercise the node without a live detector,
+simulator, planner, or controller. The [full Map.usda demo](../README.md#run-the-full-mapusda-demo)
+owns the integrated launch procedure.
 
-## What runs where
+## Build and run the offline checks
 
-| Location | Runs |
-| --- | --- |
-| Local laptop | Tailscale, SSH terminals, Isaac Sim WebRTC client, browser |
-| Remote Linux computer | Native Isaac Sim, ROS bridge, detector, viewer, fusion |
-| Remote `~/mila-ros-env` | Pixi-managed ROS development tools and Python dependencies |
-| Remote `~/MilaMonorepo` | Repository checkout, including scene and cone weights |
-| Remote `~/mila-fusion-build` | Compiled fusion executable and tests |
-
-Tailscale supplies access to the remote computer. WebRTC streams Isaac Sim's
-interface. Camera images, detections, and clouds travel through ROS locally
-on the remote computer; the laptop does not need a ROS installation.
-
-The session used Ubuntu 26.04.1, native Isaac Sim 6.1.0-rc.26 under
-`/opt/isaacsim`, and an RTX 5070 Ti. This records a working project smoke test,
-not a claim that Ubuntu 26.04 is an officially supported Isaac Sim platform.
-
-## Why Pixi was needed even though Isaac Sim includes ROS
-
-Isaac Sim successfully loaded its bundled Jazzy libraries from
-`/opt/isaacsim/exts/isaacsim.ros2.core/jazzy`. Those were enough for the
-simulator's ROS bridge to publish sensor topics. They were not a complete
-C++ development installation for building the external `mila_ros` executable.
-
-Trying to build against the bundled tree exposed three problems:
-
-- Adding its `lib` directory to `LD_LIBRARY_PATH` made system CMake load a
-  bundled OpenSSL library incompatible with the system's libcurl
-  (`OPENSSL_3.2.0 not found`).
-- System Python could not find `ament_package`. Adding the bundled `rclpy`
-  directory fixed that import, but did not supply the C++ development files.
-- ROS CMake configurations exported missing include directories for `rclcpp`
-  and other packages, and could not find `fastcdrConfig.cmake`.
-
-Docker was installed but this account could not access its socket. Instead,
-[Pixi/RoboStack](https://robostack.github.io/GettingStarted.html) supplied ROS,
-headers, libraries, build tools, and Python dependencies in a separate user
-workspace. Isaac Sim continues using its own launch environment.
-
-Use a fresh SSH terminal for Pixi. Do not repeat the experimental
-`ISAAC_ROS_PREFIX`, `LD_LIBRARY_PATH`, `PYTHONPATH`, or `CMAKE_PREFIX_PATH`
-overrides pointing at Isaac Sim's bundled ROS. Those commands are not part
-of this working setup. No `/opt/ros/humble/setup.bash` is needed here.
-
-## 1. Connect and prepare the checkout
-
-Connect Tailscale on the laptop once, then use a separate SSH session for each
-long-running process below. Replace the user and address in this example with
-your assigned remote account and the host's Tailscale IP:
+Use the lab's Jazzy Pixi workspace with a C++23 compiler, CMake, Ninja, Eigen,
+`rclcpp`, and the ROS geometry, sensor, vision, and visualization messages.
 
 ```bash
-# On the laptop:
-tailscale status
-ssh -A YOUR_USER@TAILSCALE_IP
+export REPO="$HOME/MilaLocalizationIntegration"
+export ROS_WS="$HOME/mila-ros-integration"
+cd "$ROS_WS"
+
+pixi run cmake -S "$REPO/autonomous_drive_stack/sensorFusion" \
+  -B fusion-build-sparse-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DMILA_BUILD_TESTS=ON &&
+pixi run cmake --build fusion-build-sparse-test --parallel 2 &&
+pixi run ctest --test-dir fusion-build-sparse-test --output-on-failure
 ```
 
-`-A` forwards a local SSH agent for GitHub authentication if needed; the private
-key stays on the laptop. `ssh -T git@github.com` only tests GitHub authentication
-and exits; it does not open an interactive GitHub shell.
+Expect both `fusion.association` and `fusion.isaac_frames` to pass.
+The association test covers projection, measured bounds, sparse returns,
+and the floor-contact envelope. The frame test checks the camera transforms.
+The standalone build uses ROS messages and needs no physical Ouster driver.
 
-On the remote computer, clone if needed, then select the fusion branch:
+Use a fresh Pixi terminal if CMake reports missing ROS headers,
+`ament_package`, `fastcdrConfig.cmake`, or an OpenSSL symbol error. Isaac's
+bundled ROS bridge supplies simulator publishers. The external node build
+uses Pixi's ROS development packages. Keep the Isaac-specific library and
+Python path overrides out of the Pixi build terminal.
+
+## Standalone ROS replay
+
+Use a Map bag containing `/point_cloud`, `/detections/front`, and
+`/camera/front/camera_info` with a visible cone and its LiDAR returns. A
+front-only bag is enough. A bag containing only `/fusion/detections*`
+is useful for inspecting previous output and lacks the inputs to rerun this
+node. Start the node before playback so it can receive the camera calibration.
+
+In **each replay terminal**, use the same isolated ROS domain.
 
 ```bash
-cd ~
-git clone git@github.com:PROVELab/MilaMonorepo.git
-cd ~/MilaMonorepo
-git fetch origin
-git switch isaac-sim-fusion
-
-git lfs install --local
-git lfs pull --include="autonomous_drive_stack/simulation/isaac_sim/*.usd,autonomous_drive_stack/perception/*.pt"
+export ROS_WS="$HOME/mila-ros-integration"
+export ROS_DOMAIN_ID=42 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+cd "$ROS_WS"
 ```
 
-Skip `git clone` if the checkout already exists. Git LFS must be installed
-on the host; both USD files and the cone model must contain real asset data,
-not small LFS pointer text. The Ouster submodule is not needed for the
-simulation-only build below.
-
-## 2. Create the ROS environment once
-
-In a fresh remote SSH session:
+**Fusion terminal**
 
 ```bash
-curl -fsSL https://pixi.sh/install.sh | bash
-export PATH="$HOME/.pixi/bin:$PATH"
-
-pixi init ~/mila-ros-env \
-  -c https://prefix.dev/robostack-jazzy \
-  -c conda-forge
-cd ~/mila-ros-env
-
-pixi add ros-jazzy-ros-base ros-jazzy-vision-msgs \
-  ros-jazzy-rmw-fastrtps-cpp \
-  cmake ninja cxx-compiler eigen
-
-pixi add --pypi ultralytics
-
-pixi run python -c "import rclpy, torch, ultralytics, cv2, numpy; print('Detector dependencies OK'); print('CUDA available:', torch.cuda.is_available())"
+pixi run ./fusion-build-sparse-test/mila_ros --ros-args \
+  -p calibration_scene:=Map \
+  -p map_cone_sparse_bounds:=true \
+  -p cloud_diagnostics:=true \
+  -p output_topic:=/fusion/replay_detections
 ```
 
-Ultralytics brings in PyTorch, torchvision, OpenCV, and NumPy dependencies.
-The detector chooses CUDA when PyTorch reports it available and otherwise
-uses CPU. Keep the generated `pixi.toml` and `pixi.lock` to retain the resolved
-package versions. On later sessions, reuse the environment with `pixi run`;
-there is no need to recreate it or reinstall the dependencies.
-
-All commands below use `--manifest-path` so they work from either the checkout
-or the environment directory. An already active `pixi shell` is optional.
-
-## 3. Build and test fusion once
-
-From a remote SSH terminal:
+**Playback terminal**
 
 ```bash
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  cmake -S ~/MilaMonorepo/autonomous_drive_stack \
-  -B ~/mila-fusion-build -G Ninja \
-  -DMILA_BUILD_OUSTER=OFF -DMILA_BUILD_TESTS=ON
+read -r -p "Absolute path to the fusion input bag directory: " FUSION_BAG
+pixi run ros2 bag info "$FUSION_BAG"
 
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  cmake --build ~/mila-fusion-build -j4
-
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  ctest --test-dir ~/mila-fusion-build --output-on-failure
+pixi run ros2 bag play "$FUSION_BAG" --rate 0.5 --topics \
+  /point_cloud /detections/front /detections/left /detections/right \
+  /camera/front/camera_info /camera/left/camera_info /camera/right/camera_info
 ```
 
-The compiler must support C++23. `MILA_BUILD_OUSTER=OFF` skips the physical
-LiDAR driver and sensor configuration executable. The simulator supplies the
-cloud directly. The tests exercise projection, association, and the three
-camera transforms. Rebuild after pulling C++ changes.
-
-## 4. Start the system: five SSH terminals
-
-| Terminal | Process | Keep running? |
-| --- | --- | --- |
-| 1 | Isaac Sim streaming | Yes |
-| 2 | Cone detector | Yes |
-| 3 | Fusion node | Yes |
-| 4 | Three-camera browser viewer | Yes, if viewing images |
-| 5 | Topic inspection commands | As needed |
-
-For each new ROS terminal (2–5), set these values before the commands below:
+**Inspection terminal**
 
 ```bash
-export ROS_DOMAIN_ID=0
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+timeout --kill-after=2s 15s pixi run ros2 topic echo /fusion/replay_detections \
+  --once --full-length \
+  --filter 'any(all(0 < n < float("inf") for n in (d.bbox.size.x, d.bbox.size.y, d.bbox.size.z)) for d in m.detections)'
 ```
 
-### Terminal 1: native Isaac Sim streaming
+Expect a `Detection3DArray` in frame `Ouster`, with a cone label and at least
+one box with positive dimensions when the input provides enough returns.
+The whole array is printed once a box passes the filter. Check the specific
+box's XYZ center and size in meters against the cone you expected. An empty
+array can be a valid frame. Stop the fusion node with **Ctrl+C** after replay.
 
-In a fresh SSH session, outside the Pixi environment:
+### Capture a replay fixture
+
+If a fixture is missing, record a short sample in the live setup with a cone
+visible and `/point_cloud`, the detector topics, and `CameraInfo` arriving.
+Use the live domain settings for capture. Keep the vehicle stationary during
+the capture. The localization topic is useful for the optional footprint check.
 
 ```bash
-cd /opt/isaacsim
-export ROS_DOMAIN_ID=0
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-ISAAC_STREAM_IP="$(tailscale ip -4)"
-
-./isaac-sim.streaming.sh \
-  --/exts/omni.kit.livestream.app/primaryStream/publicIp="$ISAAC_STREAM_IP" \
-  --/exts/omni.kit.livestream.app/primaryStream/signalPort=47000 \
-  --/exts/omni.kit.livestream.app/primaryStream/streamPort=47001
+mkdir -p "$HOME/mila-recordings"
+FUSION_BAG="$HOME/mila-recordings/fusion_inputs_$(date +%Y%m%d_%H%M%S)"
+pixi run ros2 bag record -s mcap -o "$FUSION_BAG" --topics \
+  /point_cloud /detections/front /detections/left /detections/right \
+  /camera/front/camera_info /camera/left/camera_info /camera/right/camera_info \
+  /localization/pose
 ```
 
-Leave the terminal running. Connect the laptop's WebRTC client to the remote
-Tailscale IP, using signaling port `47000` (media port `47001`). These are the
-custom ports used in this session, not assumed client defaults. The relevant
-TCP signaling and UDP media traffic must be reachable through the host's
-existing network/firewall configuration.
+Stop the recorder with **Ctrl+C** after a few seconds. For a fusion-only
+capture with no pose publisher, omit `/localization/pose`.
 
-Inside the streamed Isaac Sim interface, choose **File → Open** and open:
+### Replay the Map footprint fallback
 
-```text
-/home/YOUR_USER/MilaMonorepo/autonomous_drive_stack/simulation/isaac_sim/Prove_sim.usd
-```
+Use a bag with `/localization/pose` in `world` and the matching
+`map_world.txt` written by
+[`export_map_world.py`](../simulation/ros_integration/export_map_world.py)
+for that stage and sensor mounting. The
+[full demo setup](../README.md#start-isaac-at-the-stock-spawn) shows how to
+export it. Run the pose from the bag; a live localizer is optional for this
+check. Start replay from the beginning of a clip with some pose samples
+before the observation of interest.
 
-Replace `YOUR_USER` with the remote login. If the content browser starts at
-`omniverse://`, replace that address with the remote filesystem directory
-above, press Enter, and open `Prove_sim.usd`. Alternatively expand **My
-Computer**, which refers to the remote Linux machine. Wait for assets to load
-and press **Play**. The scene must remain playing for sensor updates.
-
-### Terminal 5 first: verify simulator topics
-
-Before starting detection, check sensor discovery:
+Replace the basic fusion command with:
 
 ```bash
-pixi run --manifest-path ~/mila-ros-env/pixi.toml ros2 topic list
+MAP_FILE="$ROS_WS/map_world.txt"
+pixi run ./fusion-build-sparse-test/mila_ros --ros-args \
+  -p calibration_scene:=Map \
+  -p map_cone_sparse_bounds:=true \
+  -p left.min_detection_confidence:=0.37 \
+  -p cloud_diagnostics:=true \
+  -p output_topic:=/fusion/replay_detections \
+  -p "map_unknown_bounds_file:=$MAP_FILE" \
+  -p map_unknown_footprints_topic:=/fusion/replay_detections_footprints
 ```
 
-Expect `/point_cloud`, `/laser_scan`, and both `image_raw` and `camera_info`
-under each of `/camera/front`, `/camera/left`, and `/camera/right`.
-The scene's ROS bridge must be enabled. If only one camera appears, press
-**Stop**, then **Play**, wait for initialization, and check again. This resolved
-the partial startup seen during the session. If topics remain missing, inspect
-the Isaac Sim Console and the graphs under `/Graph/Ouster` and `/Graph/cameras`.
-
-### Terminal 2: cone detector
+Play the same inputs and add the recorded pose topic:
 
 ```bash
-cd ~/MilaMonorepo/autonomous_drive_stack/perception
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  python detector_node.py --ros-args -p weights:=cone_v11m.pt
+pixi run ros2 bag play "$FUSION_BAG" --rate 0.5 --topics \
+  /point_cloud /detections/front /detections/left /detections/right \
+  /camera/front/camera_info /camera/left/camera_info /camera/right/camera_info \
+  /localization/pose
 ```
 
-Use `cone_v11m.pt` explicitly. `launch_perception.py` currently starts the
-model with its default `yolov8n.pt`, a general-purpose detector; it does not
-forward a cone-weight override. Do not run the launcher alongside this
-standalone detector, which would create competing detection publishers.
-
-The periodic log reports incoming FPS and detections/second for each camera.
-Nonzero FPS confirms image callbacks are running; zero detections can simply
-mean there is no recognizable cone in the sensor view.
-
-### Terminal 3: fusion
+For a fixture with a sparse cone return, inspect the diagnostic array and
+look for footprint markers beyond the batch reset marker. Match the outputs
+by their **cloud stamp**, since different one-shot echoes can sample different
+frames.
 
 ```bash
-pixi run --manifest-path ~/mila-ros-env/pixi.toml ~/mila-fusion-build/mila_ros
+timeout --kill-after=2s 15s pixi run ros2 topic echo \
+  /fusion/replay_detections_unknown_size --once --filter 'len(m.detections) > 0'
+
+timeout --kill-after=2s 15s pixi run ros2 topic echo \
+  /fusion/replay_detections_footprints --once --filter 'len(m.markers) > 1'
 ```
 
-Fusion subscribes to the three detection topics, camera calibration topics,
-and `/point_cloud`; it publishes `/fusion/detections`. It does not need the
-physical Ouster reader. Without CameraInfo or a matching in-box point, it may
-publish empty detection arrays.
+An unknown-size diagnostic records the initial sparse association.
+`ground_contact>0` means the node used the narrower floor-contact region.
+`bounded>0` with `ground_contact=0` can indicate a broader envelope. The
+fallback uses Map's upright-cone and flat-floor assumptions and requires a
+nearby timestamped pose for the cloud and the camera detection.
 
-### Terminal 4: browser viewer
+## Debug the input and output
+
+Start with the three input streams for the camera of interest.
 
 ```bash
-cd ~/MilaMonorepo/autonomous_drive_stack/perception
-pixi run --manifest-path ~/mila-ros-env/pixi.toml python three_camera_viewer.py
+pixi run ros2 topic info /point_cloud --verbose
+timeout --kill-after=2s 10s pixi run ros2 topic echo /point_cloud \
+  --once --field header --qos-reliability best_effort
+timeout --kill-after=2s 10s pixi run ros2 topic echo /camera/front/camera_info \
+  --once --qos-reliability best_effort
+timeout --kill-after=2s 10s pixi run ros2 topic echo /detections/front \
+  --once --qos-reliability best_effort --filter 'len(m.detections) > 0'
 ```
-
-Open `http://TAILSCALE_IP:8765` in the laptop browser. The viewer binds to all
-interfaces; use the remote Tailscale IP rather than a LAN address such as
-`192.168.x.x` printed by the launcher. If port 8765 is not reachable, create
-an SSH tunnel from the laptop and open `http://localhost:8765`:
-
-```bash
-ssh -A -N -L 8765:127.0.0.1:8765 YOUR_USER@TAILSCALE_IP
-```
-
-This viewer shows actual left/front/right camera images with 2D boxes. The
-WebRTC perspective viewport is a separate camera and can show objects that
-none of the sensor cameras see. The viewer does not overlay LiDAR projections.
-
-## 5. Verify 2D detection and 3D association
-
-Move an existing cone into a sensor camera's view, a few meters from the car,
-without changing the camera or LiDAR mounting transforms. Resume Play after
-editing and confirm a box in the browser viewer. Use the corresponding topic
-in terminal 5 (this example uses the right camera):
-
-```bash
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  ros2 topic echo /detections/right --once
-
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  ros2 topic echo /fusion/detections --once
-```
-
-The 2D array should contain a label such as `yellow_cone`, confidence, and a
-pixel bounding box. Its hypothesis pose can still be zero; that is not a
-metric depth estimate. The 3D array should contain the label/confidence and
-XYZ meters at `detections[].results[].pose.pose.position`, in frame `Ouster`.
-`bbox.center.position` contains the same associated point.
-
-`--once` prints one message and exits. Omit it to watch subsequent observations;
-Ctrl+C stops the inspection command. Empty arrays are valid frames and do not
-by themselves mean the node failed.
-
-During the session, the right-camera cone produced approximately
-`(-3.62, 2.02, -0.97)` m; after moving it into the front view, the observed
-position was approximately `(-3.81, 0.13, -1.00)` m. This demonstrated changing
-2D detections and associated LiDAR positions, not measured position accuracy.
-Negative Z means below the LiDAR scan origin; vehicle forward in this scene
-is approximately negative LiDAR X. All sizes/orientations are still unestimated.
-
-For troubleshooting:
 
 | Symptom | Check |
 | --- | --- |
-| No ROS topics | Scene playing, bridge enabled, matching domain and middleware |
-| Only one camera visible in topic list | Stop/Play initialization, then graph/Console errors |
-| `No module named torch` | Install Ultralytics through Pixi and use the same manifest |
-| Zero 2D detections | Explicit cone weights and a clearly visible cone in a sensor image |
-| Browser port already in use / duplicate boxes | Stop the old perception launcher before starting standalone nodes |
-| 2D detections exist but fusion is empty | CameraInfo, frame IDs, cloud arrival, timestamp difference, and projected points inside box |
-| Numbers stay unchanged in the terminal | Check whether the command used `--once`; move the object and inspect new messages |
-| System CMake reports OpenSSL or missing ROS headers | Use a fresh Pixi session, not Isaac Sim's bundled development paths |
-
-For later sessions, reuse steps 4–5; installation is one-time. Stop each node
-with Ctrl+C when finished. Closing the terminal running Isaac Sim ends the
-foreground streaming session.
+| Fusion has no cloud callbacks | Confirm the publisher, ROS domain, and QoS. A reliable subscription needs a reliable publisher. The bare-node default is best effort. |
+| Clouds arrive but there are no matched detections | Check `CameraInfo` dimensions and positive focal lengths, the detection frame ID, and shared simulation timestamps. By default the latest box must be within 0.5 s of the cloud. |
+| Camera sees a cone but there is no 3D observation | Look for an in-box projected return and confirm the mounting calibration. A camera box can exist without a LiDAR return. |
+| Box center is plausible but one dimension is zero | Check support in the cloud and the unknown-size diagnostics. A seed position alone carries no measured volume. |
+| A footprint blocks an otherwise open route | Match the footprint and 3D array to the planner decision by cloud stamp. Inspect whether ordinary measured boxes or a world footprint cover the vehicle's route before tuning margins or the search budget. |
+| `Cloud counters` reports skips | Compare received and published counts with callback time and stamp gaps. Skips count clouds received by the node without an output. Counts alone cannot measure losses before the callback. |
 
 ## Inputs and association
 
-- `/point_cloud`: `sensor_msgs/PointCloud2`, FLOAT32 `x`, `y`, `z` in meters.
-- `/detections/{front,left,right}`: `vision_msgs/Detection2DArray`.
-- `/camera/{front,left,right}/camera_info`: `sensor_msgs/CameraInfo`, required
-  intrinsics from `K` at the same resolution as the detection images.
+| Input | Use |
+| --- | --- |
+| `/point_cloud` | `sensor_msgs/PointCloud2` with FLOAT32 XYZ in meters. Cloud frame defaults to `Ouster`. |
+| `/detections/{front,left,right}` | `vision_msgs/Detection2DArray` in source-image pixels. |
+| `/camera/{front,left,right}/camera_info` | `sensor_msgs/CameraInfo` with intrinsics in `K` at the detection image resolution. |
+| `/localization/pose` | Time-aligned `PoseStamped` in `world` for the optional Map envelope. |
 
-All input subscriptions use sensor data QoS (best effort). On each cloud:
+Fusion uses the latest same-camera detection, projects finite positive-depth
+LiDAR points into the image, and finds in-box support. The ordinary
+association starts with the projected point nearest the box center, then
+uses returns within the optical-depth tolerance to estimate axis-aligned
+bounds. The Map sparse-cone option can try another measured group or
+provide conservative bounds around a nearby pair of returns.
 
-1. Use the latest detection message for each camera, if its timestamp is
-   within `max_time_difference` seconds of the cloud (default 0.5).
-2. Wait for that camera's CameraInfo, then project finite points in front of that camera into image pixels.
-3. For each labeled box, choose the projected point inside it nearest the
-   box's pixel center. Skip boxes with no point.
-4. Publish the combined three-camera results on `/fusion/detections`, including
-   an empty array when nothing matches. No persistent map is maintained.
+Detector labels and scores are preserved. The primary
+`vision_msgs/Detection3DArray` uses the cloud frame. Box orientation is
+identity, and IDs are empty. With the optional footprint mode, a bounded
+unknown may instead appear as a same-stamp world polygon. An observation
+that remains unresolved can still appear in the main array with no usable
+volume. The [planner contract](../pathCreation/README.md) describes how
+geometry is converted to occupied cells.
 
-Input stamps must share the simulator's time domain. This uses message stamp
-comparisons rather than the host clock. There is no timestamp history/search.
+The node has no live TF lookup, lens-distortion correction, object tracking,
+or camera-overlap deduplication. The Map envelope accounts for pose stamps
+when placing uncertainty footprints. The ordinary camera–LiDAR projection
+uses the scene's fixed extrinsics.
 
-Parameters (ROS remapping also works):
+Common ROS parameters include `lidar_topic`, `lidar_frame`,
+`output_topic`, `cloud_reliability`, `max_time_difference`,
+`dimension_depth_tolerance`, and `min_dimension_points`. Camera-specific
+overrides include `front.detections_topic`, `front.camera_info_topic`,
+`front.detection_frame`, and `front.min_detection_confidence`. The
+`left.*` and `right.*` equivalents are available. A frame-label override
+does not update the calibration.
 
-```bash
-pixi run --manifest-path ~/mila-ros-env/pixi.toml \
-  ~/mila-fusion-build/mila_ros --ros-args \
-  -p lidar_topic:=/point_cloud \
-  -p lidar_frame:=Ouster \
-  -p output_topic:=/fusion/detections \
-  -p max_time_difference:=0.5 \
-  -p front.detections_topic:=/detections/front \
-  -p front.camera_info_topic:=/camera/front/camera_info
-```
+## Sensor frames
 
-Equivalent `left.*` and `right.*` topic parameters are available. The
-`front.detection_frame`, `left.detection_frame`, and `right.detection_frame`
-parameters default to the image frame IDs in the checked scene (table below).
-These parameters validate labels; changing a label does not recalculate a
-mounting transform.
+For the stock Map stage, the default detection frames are `Front_camera`,
+`left_camera`, and `Right`. The cloud uses `Ouster`, with forward
+approximately along positive LiDAR X. Fusion selects the camera intrinsics
+by camera topic. It validates the detection frame copied from the image
+header. See [IsaacSimCalibration.hpp](include/sensorFusion/IsaacSimCalibration.hpp)
+for the Map extrinsics.
 
-## Output for path creation
+### Earlier Prove_sim.usd calibration reference
 
-See [the input contract and subscriber example](../pathCreation/README.md).
-The message is `vision_msgs/Detection3DArray`, with original detector labels,
-confidence, and associated XYZ in the incoming cloud frame. This is a stream
-of object observations, not an ordered driving path.
+These measurements describe the earlier `Prove_sim` calibration. Use `calibration_scene:=Map` for the stock Map demo.
 
-The `Path-Creation` branch implements a C++ occupancy-grid/Hybrid A* library
-without ROS subscriptions. A future adapter must turn these positions into
-obstacle geometry, combine them with observed drivable boundaries, and supply
-the rear-axle pose and goal. The linked input contract maps the actual planner
-types; publishing this topic alone does not invoke the planner.
-
-## Deliberate simplifications
-
-- Mounting calibration is fixed to the checked scene asset; no live TF lookup
-  or motion compensation between camera and cloud timestamps is performed.
-- CameraInfo supplies pinhole intrinsics; image distortion is ignored.
-- An associated LiDAR surface point is the object's estimated position; no
-  clustering, ground removal, centroid/depth estimation, tracking, or camera
-  overlap deduplication is performed. A point may match multiple boxes.
-- Orientation is identity, bbox size and covariance are left at zero (unknown).
-  IDs are empty. Consumers should use position, label, and confidence only.
-- The old fake-point/threaded `LidarManager`/`FusionManager` and shared-memory
-  prototype files remain for reference but are excluded from `mila_ros`.
-
-## Verified Isaac Sim sensor frames
 
 Calibration source: `simulation/isaac_sim/Prove_sim.usd`, Git LFS SHA256
 `63acd1eadc139313fd3f87ea628525a8dd09f8ed313953ca0245263dc964963e`.
@@ -421,7 +282,7 @@ Camera origins relative to the actual LiDAR scan origin are:
 `mila_frame_tests` checks these metric origins, independently extracted USD
 rotations, projection of each viewing axis to the image center, optical
 right/down pixel signs, and behind-camera rejection for all three cameras.
-The remote smoke test above exercised camera detections and associated cloud
+The earlier remote smoke test exercised camera detections and associated cloud
 positions in Isaac Sim. Position accuracy and other scene configurations remain
 unvalidated.
 
