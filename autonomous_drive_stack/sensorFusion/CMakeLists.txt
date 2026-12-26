@@ -2,9 +2,11 @@ cmake_minimum_required(VERSION 3.21)
 project(mila_sensor_fusion LANGUAGES CXX)
 
 find_package(Eigen3 CONFIG REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
 add_library(mila_projection
   src/Projection.cpp
@@ -31,8 +33,10 @@ set_target_properties(mila_ros PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(mila_ros PRIVATE
   mila_projection
   rclcpp::rclcpp
+  ${geometry_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
   ${vision_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
 )
 
 option(MILA_BUILD_TESTS "Build fusion tests" ON)

@@ -7,6 +7,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <vision_msgs/msg/detection3_d_array.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -14,6 +15,8 @@
 #include <cstdint>
 #include <deque>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -27,6 +30,8 @@ using PoseMsg = geometry_msgs::msg::PoseStamped;
 using Detections = vision_msgs::msg::Detection3DArray;
 using GridMsg = nav_msgs::msg::OccupancyGrid;
 using PathMsg = nav_msgs::msg::Path;
+using Marker = visualization_msgs::msg::Marker;
+using Footprints = visualization_msgs::msg::MarkerArray;
 
 constexpr double kPoseWindowS = 2.0;
 constexpr double kMaxPoseGapS = 0.10;
@@ -38,6 +43,41 @@ std::int64_t nanoseconds(const Stamp& stamp) {
 
 double secondsBetween(std::int64_t newer, std::int64_t older) {
     return static_cast<double>(newer - older) * 1e-9;
+}
+
+std::optional<std::vector<planning::Polygon>> decodeFootprints(
+    const Footprints& batch, std::int64_t stamp) {
+    const auto& markers = batch.markers;
+    if (markers.empty() || markers.front().action != Marker::DELETEALL) {
+        return std::nullopt;
+    }
+    std::vector<planning::Polygon> polygons;
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const auto& marker = markers[i];
+        if (marker.header.frame_id != "world" || nanoseconds(marker.header.stamp) != stamp) {
+            return std::nullopt;
+        }
+        if (i == 0) continue;
+        const auto& position = marker.pose.position;
+        const auto& orientation = marker.pose.orientation;
+        if (marker.action != Marker::ADD || marker.type != Marker::LINE_STRIP ||
+            marker.points.size() < 4 || position.x != 0 || position.y != 0 || position.z != 0 ||
+            orientation.x != 0 || orientation.y != 0 || orientation.z != 0 || orientation.w != 1) {
+            return std::nullopt;
+        }
+        planning::Polygon polygon;
+        for (const auto& point : marker.points) {
+            if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+                return std::nullopt;
+            }
+            polygon.push_back({point.x, point.y});
+        }
+        if (polygon.front().x != polygon.back().x || polygon.front().y != polygon.back().y) {
+            return std::nullopt;
+        }
+        polygons.push_back(std::move(polygon));
+    }
+    return polygons;
 }
 
 struct StageMap {
@@ -142,6 +182,7 @@ public:
                 if (last_detection_stamp_ && stamp < *last_detection_stamp_) {
                     detections_.clear();
                     poses_.clear();
+                    footprints_.clear();
                 }
                 last_detection_stamp_ = stamp;
                 detections_.push_back(std::move(msg));
@@ -149,6 +190,17 @@ public:
                     detections_.pop_front();
                 }
             });
+        const auto footprint_topic = declare_parameter<std::string>("uncertainty_footprints_topic", "");
+        if (!footprint_topic.empty()) {
+            footprint_sub_ = create_subscription<Footprints>(
+                footprint_topic, rclcpp::QoS(32).reliable(), [this](Footprints::ConstSharedPtr msg) {
+                    if (msg->markers.empty()) return;
+                    const auto stamp = nanoseconds(msg->markers.front().header.stamp);
+                    footprints_[stamp] = std::move(msg);
+                    if (footprints_.size() > 32) footprints_.erase(footprints_.begin());
+                });
+            RCLCPP_INFO(get_logger(), "Requiring matching world footprints on %s", footprint_topic.c_str());
+        }
         timer_ = create_wall_timer(std::chrono::milliseconds(500), [this] { planNewest(); });
         RCLCPP_INFO(get_logger(), "Loaded world grid: %zu x %zu at %.2f m",
                     map_.base.width, map_.base.height, map_.base.resolution);
@@ -174,6 +226,7 @@ private:
         if (!poses_.empty() && stamp < poses_.back().stamp) {
             poses_.clear();
             detections_.clear();
+            footprints_.clear();
             last_detection_stamp_.reset();
         }
         if (!poses_.empty() && stamp == poses_.back().stamp) {
@@ -196,9 +249,20 @@ private:
             return;
         }
         const auto message = *candidate;
+        const auto stamp = nanoseconds(message->header.stamp);
+        Footprints::ConstSharedPtr footprint_batch;
+        if (footprint_sub_) {
+            const auto matched = footprints_.find(stamp);
+            if (matched == footprints_.end()) {
+                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                     "Waiting for a same-stamp fusion footprint batch");
+                return;
+            }
+            footprint_batch = matched->second;
+            footprints_.erase(footprints_.begin(), std::next(matched));
+        }
         detections_.erase(detections_.begin(), candidate.base());
 
-        const auto stamp = nanoseconds(message->header.stamp);
         const auto root = interpolatePose(poses_, stamp);
         if (!root || secondsBetween(latest_pose, stamp) > kMaxDetectionAgeS) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
@@ -233,6 +297,15 @@ private:
         path.header.frame_id = "world";
         const planning::DetectionTiming timing{batch.header.stamp, 0.0, 0.0, 0.0};
         auto overlay = planning::overlayDetections3D(map_.base, batch.header, batch, timing);
+        if (overlay.success && footprint_batch) {
+            const auto polygons = decodeFootprints(*footprint_batch, stamp);
+            if (!polygons) {
+                overlay.success = false;
+                overlay.reason = "invalid world footprint batch";
+            } else if (!polygons->empty()) {
+                overlay = planning::overlayOccupiedPolygons(overlay.grid, *polygons);
+            }
+        }
         if (!overlay.success) {
             path_pub_->publish(path);
             RCLCPP_WARN(get_logger(), "World occupancy overlay: %s", overlay.reason.c_str());
@@ -290,11 +363,13 @@ private:
     std::optional<planning::Pose> goal_;
     std::deque<RootPose> poses_;
     std::deque<Detections::ConstSharedPtr> detections_;
+    std::map<std::int64_t, Footprints::ConstSharedPtr> footprints_;
     std::optional<std::int64_t> last_detection_stamp_;
     rclcpp::Publisher<GridMsg>::SharedPtr grid_pub_;
     rclcpp::Publisher<PathMsg>::SharedPtr path_pub_;
     rclcpp::Subscription<PoseMsg>::SharedPtr pose_sub_;
     rclcpp::Subscription<Detections>::SharedPtr detections_sub_;
+    rclcpp::Subscription<Footprints>::SharedPtr footprint_sub_;
     rclcpp::TimerBase::SharedPtr timer_;
 };
 }  // namespace
