@@ -45,27 +45,55 @@ headers, e.g. `#include "loc/localizer.hpp"`.
 | `rosbag_to_replay.py` | Converts an Isaac Sim recording (`.db3`) into replay CSVs, adding synthetic GPS because the sim has none yet. |
 | `evaluate_bag.py` | Scores an Isaac Sim recording in one command: `python3 -I tools/evaluate_bag.py BAG.db3 --name NAME` |
 
-## Standalone build in the integration environment
+## Standalone demo
 
 The integration worktree was tested on Linux with a Pixi environment containing
 CMake, a C++23 compiler, Eigen, GeographicLib C++, manif, and GoogleTest.
+The synthetic drive also needs NumPy and GeographicLib's `CartConvert`
+executable on the Pixi command's PATH.
 
-From the machine's `~/mila-ros-integration` Pixi workspace:
+Build and run the estimator tests on the lab machine. This uses local files and
+works with Isaac Sim and the ROS nodes stopped.
 
 ```bash
-pixi run cmake \
-  -S "$HOME/MilaLocalizationIntegration/autonomous_drive_stack/localization" \
-  -B "$HOME/mila-ros-integration/localization-build" \
-  -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release
+cd "$HOME/mila-ros-integration"
+LOC="$HOME/MilaLocalizationIntegration/autonomous_drive_stack/localization"
+BUILD="$PWD/localization-build"
 
-pixi run cmake --build \
-  "$HOME/mila-ros-integration/localization-build" --parallel 2
-
-pixi run ctest \
-  --test-dir "$HOME/mila-ros-integration/localization-build" \
-  --output-on-failure
+pixi run cmake -S "$LOC" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release &&
+  pixi run cmake --build "$BUILD" --parallel 2 &&
+  pixi run ctest --test-dir "$BUILD" --output-on-failure
 ```
+
+In the same shell, generate a repeatable 150-second drive and feed its sensor
+and GPS CSVs to `replay_all`. This executable enables the optional magnetometer
+and expected-acceleration corrections for evaluation.
+
+```bash
+RUN="$(mktemp -d "$PWD/localization-demo.XXXXXX")"
+
+pixi run python "$LOC/tools/sim_drive.py" --out "$RUN/nominal" --seed 1 &&
+  pixi run "$BUILD/replay_all" -o "$RUN/nominal" --datum 35.3,-120.6625,100 \
+    "$RUN/nominal_sensors.csv" "$RUN/nominal_gps.csv" &&
+  head -n 3 "$RUN/nominal_est.csv" "$RUN/nominal_innov.csv"
+```
+
+Look for `initialised at t=...`, estimate rows with `ready=1` and `faults=0`,
+and innovation rows with `accepted` values. The generator also writes
+`nominal_truth.csv`. That reference comes from the same synthetic drive.
+
+## Debug localization
+
+| Symptom | Check |
+| --- | --- |
+| Build cannot find a package | Run the configure command from the Pixi workspace. Check which of Eigen, GeographicLib C++, manif, or GoogleTest CMake named. |
+| `sim_drive.py` cannot find `CartConvert` | Run `pixi run CartConvert --help` and check whether the GeographicLib command-line tools are available inside Pixi. |
+| Estimate CSV contains only a header | Check the replay input files, IMU timestamps, and whether the initial stationary segment includes GPS fixes. Look for the initialization message before evaluating the output. |
+| Position or heading jumps | Read the estimate `faults` field and replay fault printout. Inspect `sensor`, `nis`, `gate`, and `accepted` in the innovation CSV around that timestamp. Rerun the generator with `--stress` and a different output prefix to exercise the documented GPS outage and bad fixes. |
+| Live `publish=no` or pose timestamps stop advancing | Keep the simulated car stationary through alignment. Check `/imu_noisy`, `/mag`, and `/ground_truth/pose` for advancing stamps. Compare `/imu` with `/imu_noisy` around an `imu_gap` to isolate where it first appears. |
+| Live pose looks right at rest and drifts underway | Compare `/localization/pose` and `/ground_truth/pose` at matched simulation stamps while moving, with both poses in `world` and at the same vehicle reference point. Wrap yaw differences to ±180°. A one-off echo at rest misses this failure mode. |
+
+## Simulation diagnostics
 
 The simulation workspace also contains `localization_imu_probe`, a ROS 2
 diagnostic package:
@@ -79,6 +107,9 @@ uses the configured antenna offset. Its GPS is derived from ground truth, so it
 does not provide an independent accuracy measurement. The probes do not publish
 a localization result or control the vehicle. Their diagnostic freshness
 thresholds are not vehicle safety requirements.
+
+See the [full Map demo](../README.md) for the `sim_localization_pose` adapter
+that publishes `/localization/pose` to the planner and controller.
 
 ## Isaac Sim recording (2026-11-14)
 

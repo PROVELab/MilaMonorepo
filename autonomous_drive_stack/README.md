@@ -12,6 +12,7 @@ Use the lab's existing Isaac Sim installation, ROS 2 Jazzy Pixi workspace, and c
 | [Camera–LiDAR fusion](sensorFusion/README.md) | Association tests or recorded ROS inputs to 3D cone observations |
 | [Localization](localization/README.md) | Estimator tests and sensor-data replay |
 | [Path creation](pathCreation/README.md) | Synthetic occupancy grids and planner diagnostics |
+| [Pure pursuit](simulation/ros_integration/pursuit_branch/README.md) | Steering geometry and short-path braking |
 | [Simulation sensor interfaces](simulation/localization/README.md) | Simulated IMU, magnetometer and other sensor inputs |
 
 ### Choose the stage

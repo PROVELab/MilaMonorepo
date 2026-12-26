@@ -6,26 +6,51 @@ into a grid; the planner converts that grid, the vehicle's current pose, and a
 goal into a forward-only path. They are independent of the raylib simulator and
 can be linked into the stack as `prove_planner`.
 
-The stack does not yet have perception, localization, or controls interfaces.
-The example in `examples/planner_updates.cpp` shows the handoff using successive
-map snapshots; it does not connect to real sensors or command a vehicle.
+The standalone examples use synthetic map snapshots, poses, and goals. For the
+ROS wrapper that connects the planner to fusion, localization, and controls,
+see the [full Map demo](../README.md).
 
-## Build and try it
+## Standalone demo
 
-From the repository root:
+From the repository root on Linux or macOS with CMake and a C++17 compiler:
 
-Mac:
-```sh
-cmake -S autonomous_drive_stack/pathCreation -B /tmp/prove-planner-build
-cmake --build /tmp/prove-planner-build
-ctest --test-dir /tmp/prove-planner-build --output-on-failure
-/tmp/prove-planner-build/planner_updates_example
-/tmp/prove-planner-build/destination_updates_example
-/tmp/prove-planner-build/assumed_demo_example
-/tmp/prove-planner-build/jitter_evaluation
+```bash
+BUILD="${TMPDIR:-/tmp}/prove-planner-build"
+cmake -S autonomous_drive_stack/pathCreation -B "$BUILD" -DBUILD_TESTING=ON &&
+  cmake --build "$BUILD" --parallel 2 &&
+  ctest --test-dir "$BUILD" --output-on-failure
+
+"$BUILD/planner_updates_example"
+"$BUILD/destination_updates_example"
 ```
 
-If your on Windows:
+On the lab machine, use the copy of CMake in the ROS Pixi workspace if CMake is
+unavailable in the system shell.
+
+```bash
+cd "$HOME/mila-ros-integration"
+PLANNER="$HOME/MilaLocalizationIntegration/autonomous_drive_stack/pathCreation"
+BUILD="$PWD/build-planner-check"
+pixi run cmake -S "$PLANNER" -B "$BUILD" -G Ninja -DBUILD_TESTING=ON &&
+  pixi run cmake --build "$BUILD" --parallel 2 &&
+  pixi run ctest --test-dir "$BUILD" --output-on-failure
+
+pixi run "$BUILD/planner_updates_example"
+pixi run "$BUILD/destination_updates_example"
+```
+
+Expect `planner_updates_example` to produce a clear path and a detour, report
+`no collision-free path` for a blocking wall, reject a malformed box and an
+incomplete boundary, then produce a new path. These failures are part of the
+fixture. The destination example advances through three local paths and prints
+`Final destination reached` within tolerance of its fixed 24 m destination.
+
+For additional standalone cases, run `assumed_demo_example` and
+`jitter_evaluation` from the same build directory. See the
+[browser visualizer](#visualize-the-test-scenes) for a spatial view of the
+synthetic scenarios.
+
+On Windows with a multi-config generator:
 ```sh
 cmake -S autonomous_drive_stack/pathCreation -B build/prove-planner
 cmake --build build/prove-planner --config Debug
@@ -35,6 +60,20 @@ ctest --test-dir build/prove-planner -C Debug --output-on-failure
 
 The standalone build does not need the Ouster SDK. The library is also added to
 the main autonomy stack's CMake build.
+
+## Debug a failed plan
+
+| Planner result | Check |
+| --- | --- |
+| `start footprint blocked or outside grid` | Inspect the full vehicle footprint at the start, including its yaw, margin, and rear-axle offset. Check the grid origin, resolution, and cells around it. An open cell under the rear axle alone is insufficient. |
+| `no collision-free path` | Check whether the current grid leaves a connected corridor wide enough for the footprint and turning radius to the goal. Inspect whether a newly marked obstacle or the map boundary closes that corridor. |
+| `search expansion limit reached` | Reproduce with the same grid, start, goal, and config. Inspect the occupied cells and the expansion count. This result leaves reachability unresolved. |
+| `invalid grid, pose, or configuration` or `invalid box obstacle` | Check finite coordinates, positive grid resolution and box dimensions, and the geometry and pose frame. For live inputs, compare their stamps at the failing update. |
+
+On the Map demo, compare `/planner/world_occupancy` and
+`/planner/moving_path` at the failure. An empty path requests a stop. A log
+showing a successful path from an earlier update cannot establish that the path
+remains usable.
 
 ## Path diagnostics
 
@@ -76,7 +115,7 @@ sensor noise or a real-world safety test. Run the command above to reproduce it.
 The example assumes a visible demo rectangle; it does not simulate occlusions,
 vehicle tracking, or a live perception stream.
 
-## Isaac Sim demo: assumed area
+## Standalone assumed-area example
 
 For a demo without boundary or visibility inputs, `prove/simulation.hpp` offers
 `buildAssumedDemoGrid`. The caller chooses an axis-aligned rectangular grid; the
@@ -92,7 +131,7 @@ The standalone `assumed_demo_example` uses fabricated snapshots in an example
 obstacle is reported. Its rectangle, timing limits, vehicle dimensions, start,
 goal, and 10 m horizon are examples to configure for the actual simulation.
 
-For the simulated ROS integration, pass the configured grid geometry, a fresh
+An adapter using the assumed area passes the configured grid geometry, a fresh
 snapshot header, and converted detections to the demo builder:
 
 ```cpp
